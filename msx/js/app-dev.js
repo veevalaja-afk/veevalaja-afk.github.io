@@ -508,11 +508,7 @@
                 m.push({ icon: "folder", label: esc(PL.groups[i]), extensionLabel: String(cnt[i]), data: req("list.g" + i) });
             }
             m.push({ type: "separator" });
-            m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });
-            // DEV: проверка панели плеера на открытом тестовом видео
-            if (PL.channels.length) m.unshift({ icon: "bug-report", label: "DEV: тест панели", data: { type: "list", headline: "DEV", template: { type: "button", layout: "0,0,6,1" }, items: [
-                { title: "Тестовое видео с панелью канала 1", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: liveProps(PL.channels[0], 0) }] } });
-        }
+            m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });        }
         m.push({ icon: "playlist-play", label: "Плейлисты", extensionLabel: esc(cur.name), data: req("pls") });
         m.push({ icon: "settings", label: "Настройки", data: req("settings") });
         if (!PL) m.unshift({ icon: "error", label: "Плейлист не загружен", data: errorContent(loadError || "нет связи") });
@@ -684,7 +680,7 @@
                         "{ico:menu} Меню слева: избранное, все каналы, категории, поиск, плейлисты, настройки.{br}",
                         "{ico:live-tv} OK на канале — смотреть. В плеере: OK — панель, ⏮ ⏭ — соседние каналы,{br}",
                         "{ico:event-note} кнопка «программа» в панели — передачи по дням: ● эфир, {ico:history} запись, {ico:schedule} будущая.{br}",
-                        "{ico:star} Избранное и скрытие канала — в программе канала. Категории скрываются в настройках.{br}",
+                        "{ico:star} Избранное — кнопка ★ в панели плеера или в программе канала; там же скрытие канала. Категории скрываются в настройках.{br}",
                         "{ico:playlist-play} Плейлистов может быть несколько: «Плейлисты» → «Добавить», ссылка вводится с пульта.{br}{br}",
                         "Программа передач: epg.one, обновляется каждые 3 часа."
                     ]
@@ -902,10 +898,9 @@
             // Кнопки плеера: «interaction:commit:message:fav.N» (данные-объект в свойствах плеера не передать).
             m = /^fav\.(\d+)$/.exec(data && typeof data.message === "string" ? data.message : "");
             if (m) return command({ a: "fav", i: parseInt(m[1], 10), p: 1 });
-            if (!d) { info("DEBUG data: " + JSON.stringify(data)); return; }
+            if (!d) return;
             if (d.k != null) kbKey(d.k, d.f);
             else if (d.a) command(d);
-            else info("DEBUG data: " + JSON.stringify(data));
         };
         this.handleRequest = function (dataId, data, reply) {
             var parts = String(dataId).split("."), kind = parts[0];

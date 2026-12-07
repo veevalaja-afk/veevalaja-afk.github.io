@@ -395,7 +395,9 @@
             "label:extension": "{ico:msx-red:fiber-manual-record} Эфир",
             "button:content:icon": "event-note",
             "button:content:action": "panel:" + req("epg." + i + ".0"),
-            "button:restart:display": "false",
+            // Кнопка «перезапуск» в эфире не нужна — на её месте ★ избранное.
+            "button:restart:icon": isFav(ch) ? "star" : "star-border",
+            "button:restart:action": "interaction:commit:message:fav." + i,
             "button:rewind:display": "false",
             "button:forward:display": "false",
             "button:speed:display": "false"
@@ -506,8 +508,7 @@
                 m.push({ icon: "folder", label: esc(PL.groups[i]), extensionLabel: String(cnt[i]), data: req("list.g" + i) });
             }
             m.push({ type: "separator" });
-            m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });
-        }
+            m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });        }
         m.push({ icon: "playlist-play", label: "Плейлисты", extensionLabel: esc(cur.name), data: req("pls") });
         m.push({ icon: "settings", label: "Настройки", data: req("settings") });
         if (!PL) m.unshift({ icon: "error", label: "Плейлист не загружен", data: errorContent(loadError || "нет связи") });
@@ -679,7 +680,7 @@
                         "{ico:menu} Меню слева: избранное, все каналы, категории, поиск, плейлисты, настройки.{br}",
                         "{ico:live-tv} OK на канале — смотреть. В плеере: OK — панель, ⏮ ⏭ — соседние каналы,{br}",
                         "{ico:event-note} кнопка «программа» в панели — передачи по дням: ● эфир, {ico:history} запись, {ico:schedule} будущая.{br}",
-                        "{ico:star} Избранное и скрытие канала — в программе канала. Категории скрываются в настройках.{br}",
+                        "{ico:star} Избранное — кнопка ★ в панели плеера или в программе канала; там же скрытие канала. Категории скрываются в настройках.{br}",
                         "{ico:playlist-play} Плейлистов может быть несколько: «Плейлисты» → «Добавить», ссылка вводится с пульта.{br}{br}",
                         "Программа передач: epg.one, обновляется каждые 3 часа."
                     ]
@@ -811,7 +812,9 @@
             case "fav":
                 ch = PL.channels[d.i];
                 on = toggleList("fav", ch.u);
-                act("update:panel:fav", { icon: on ? "star" : "star-border", label: on ? "Убрать из избранного" : "Добавить в избранное" });
+                // Кнопка ★ в панели плеера: setup заменяет кнопку целиком — передаём и значок, и действие.
+                if (d.p) act("player:button:restart:setup", { icon: on ? "star" : "star-border", action: "interaction:commit:message:fav." + d.i });
+                else act("update:panel:fav", { icon: on ? "star" : "star-border", label: on ? "Убрать из избранного" : "Добавить в избранное" });
                 ok(on ? "Добавлено в избранное" : "Убрано из избранного");
                 act("reload:menu");
                 break;
@@ -891,7 +894,10 @@
             if (data && data.event === "video:load") onVideoLoad(data.info);
         };
         this.handleData = function (data) {
-            var d = data && data.data;
+            var d = data && data.data, m;
+            // Кнопки плеера: «interaction:commit:message:fav.N» (данные-объект в свойствах плеера не передать).
+            m = /^fav\.(\d+)$/.exec(data && typeof data.message === "string" ? data.message : "");
+            if (m) return command({ a: "fav", i: parseInt(m[1], 10), p: 1 });
             if (!d) return;
             if (d.k != null) kbKey(d.k, d.f);
             else if (d.a) command(d);
