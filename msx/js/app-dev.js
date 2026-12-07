@@ -904,6 +904,7 @@
             // Кнопки плеера: «interaction:commit:message:fav.N» (данные-объект в свойствах плеера не передать).
             m = /^fav\.(\d+)$/.exec(data && typeof data.message === "string" ? data.message : "");
             if (m) return command({ a: "fav", i: parseInt(m[1], 10), p: 1 });
+            /*DBG*/if (data && (data.message === "keep" || data.message === "bgexit")) info("DBG " + data.message + " " + (new Date().getTime() % 100000));/*DBG*/
             if (data && data.message === "keep") { keepUntil = new Date().getTime() + 5000; return; }
             if (data && data.message === "bgexit") {
                 if (new Date().getTime() < keepUntil) keepUntil = 0; else act("player:eject");
