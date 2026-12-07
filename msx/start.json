@@ -1,5 +1,5 @@
 ﻿{
-    "name": "IPTV Player (С‚РµСЃС‚)",
+    "name": "IPTV Player (тест)",
     "version": "0.0.1",
     "parameter": "content:request:interaction:init@http://veeiptv.duckdns.org/msx/test.html",
     "launcher": {

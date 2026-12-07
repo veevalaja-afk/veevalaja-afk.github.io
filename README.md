@@ -1,8 +1,12 @@
-﻿# IPTV Player РґР»СЏ Media Station X
+﻿# IPTV Player для Media Station X
 
-РџР»РµРµСЂ IPTV РґР»СЏ С‚РµР»РµРІРёР·РѕСЂРѕРІ СЃ Media Station X (Hisense VIDAA Рё РґСЂ.).
+Плеер IPTV для телевизоров с Media Station X (Hisense VIDAA и др.).
 
-РџРѕРґРєР»СЋС‡РµРЅРёРµ РЅР° С‚РµР»РµРІРёР·РѕСЂРµ: Media Station X в†’ Settings в†’ Start Parameter в†’ Setup в†’
-РІРІРµСЃС‚Рё `veevalaja-afk.github.io`.
+Подключение на телевизоре: в NoName MSX Launcher «+» → «Стартовый адрес MSX» → ввести
+`veeiptv.duckdns.org`; без лаунчера — Media Station X → Settings → Start Parameter → Setup →
+`veeiptv.duckdns.org` (без замка, по HTTP).
 
-РџР»РµР№Р»РёСЃС‚С‹ РІРІРѕРґСЏС‚СЃСЏ Рё С…СЂР°РЅСЏС‚СЃСЏ С‚РѕР»СЊРєРѕ РЅР° С‚РµР»РµРІРёР·РѕСЂРµ вЂ” РІ СЌС‚РѕРј СЂРµРїРѕР·РёС‚РѕСЂРёРё РёС… РЅРµС‚.
+Сайт работает по HTTP (адрес DuckDNS → GitHub Pages без принудительного HTTPS), потому что
+плейлисты провайдера доступны только по HTTP.
+
+Плейлисты вводятся и хранятся только на телевизоре — в этом репозитории их нет.
