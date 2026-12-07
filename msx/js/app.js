@@ -811,8 +811,7 @@
             }
             try {
                 switch (kind) {
-                    case "start":
-                        return callback({ name: "IPTV Player", version: VERSION, reference: req("menu") });
+                    case "start": // запуск из плитки: сразу меню (ссылки reference старые MSX не раскрывают)
                     case "init":
                         // Старые плитки «content:request:interaction:init@…/test.html» — открываем плеер.
                         act("menu:" + req("start"));

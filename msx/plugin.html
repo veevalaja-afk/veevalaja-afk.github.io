@@ -4,7 +4,10 @@
     <meta charset="UTF-8">
     <title>IPTV Player</title>
     <script type="text/javascript" src="//msx.benzac.de/js/tvx-plugin.min.js"></script>
-    <script type="text/javascript" src="js/app.js?v=3"></script>
+    <script type="text/javascript">
+        // Метка времени (с точностью до 5 минут): телевизор не держит старую версию плеера в кэше.
+        document.write('<script type="text/javascript" src="js/app.js?t=' + Math.floor(new Date().getTime() / 300000) + '"><\/script>');
+    </script>
 </head>
 <body></body>
 </html>
