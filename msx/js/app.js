@@ -42,9 +42,9 @@
         return it;
     }
     /** Записывает в пункт действие воспроизведения выбранным плеером. */
-    function setPlay(it, url) {
+    function setPlay(it, url, ch) {
         var m = playerMode();
-        if (m === "ext") return extLaunch(it, url);
+        if (m === "ext" || (ch && isExt(ch))) return extLaunch(it, url);
         it.action = m === "hls" ? "video:plugin:" + HLS_PLUGIN + encodeURIComponent(url) : "video:" + url;
         return it;
     }
@@ -189,6 +189,8 @@
     /* ------------------------- Избранное и скрытое ------------------------- */
     function favs() { return Store.get(per("fav"), []); }
     function isFav(ch) { return favs().indexOf(ch.u) >= 0; }
+    /** Каналы, которые всегда открываются в VLC (например, HEVC: в HLS.js у них нет картинки). */
+    function isExt(ch) { return ANDROID && Store.get(per("ext"), []).indexOf(ch.u) >= 0; }
     function hiddenGroups() { return Store.get(per("hg"), []); }
     function hiddenChannels() { return Store.get(per("hc"), []); }
     function groupHidden(gi) { return hiddenGroups().indexOf(PL.groups[gi]) >= 0; }
@@ -408,7 +410,8 @@
             playerLabel: num + ". " + esc(ch.n),
             properties: liveProps(ch, i)
         };
-        setPlay(it, ch.u);
+        setPlay(it, ch.u, ch);
+        if (isExt(ch) && playerMode() !== "ext") it.title += " {ico:msx-white-soft:open-in-new}";
         if (!logo) it.icon = "live-tv";
         if (nn.cur) it.progress = Math.max(0, Math.min(1, (t - nn.cur[0]) / nn.cur[1]));
         if (last) it.focus = true;
@@ -500,7 +503,11 @@
         Epg.loadFull(ch, function (list) {
             var items = [], from = midnight(off), to = midnight(off + 1), t = nowMin(), k, p, live, rec, focused = false;
             var fav = isFav(ch), fl = favs(), fpos = fl.indexOf(ch.u);
-            if (ANDROID && playerMode() !== "ext") items.push(extLaunch({ icon: "open-in-new", label: "Смотреть во внешнем плеере (VLC)" }, ch.u));
+            if (ANDROID && playerMode() !== "ext") {
+                var ext = isExt(ch);
+                if (!ext) items.push(extLaunch({ icon: "open-in-new", label: "Смотреть во внешнем плеере (VLC)" }, ch.u));
+                items.push({ id: "extch", icon: ext ? "check-box" : "check-box-outline-blank", label: "Всегда открывать этот канал в VLC", action: "interaction:commit", data: { a: "extch", i: i } });
+            }
             items.push({ id: "fav", icon: fav ? "star" : "star-border", label: fav ? "Убрать из избранного" : "Добавить в избранное", action: "interaction:commit", data: { a: "fav", i: i } });
             if (fav && fpos > 0) items.push({ icon: "arrow-upward", label: "Избранное: выше (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: -1 } });
             if (fav && fpos < fl.length - 1) items.push({ icon: "arrow-downward", label: "Избранное: ниже (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: 1 } });
@@ -517,11 +524,11 @@
                         extensionIcon: live ? "msx-red:fiber-manual-record" : rec ? "history" : p[0] > t ? "schedule" : "blank"
                     };
                     if (live) {
-                        setPlay(it, ch.u);
+                        setPlay(it, ch.u, ch);
                         it.playerLabel = esc(ch.n);
                         it.properties = liveProps(ch, i);
                     } else if (rec) {
-                        setPlay(it, archiveUrl(ch, p[0], p[1]));
+                        setPlay(it, archiveUrl(ch, p[0], p[1]), ch);
                         it.playerLabel = esc(ch.n) + " — " + esc(p[2]);
                         it.properties = archiveProps(ch, i, p);
                     } else if (p[0] > t) {
@@ -750,6 +757,13 @@
     function command(d) {
         var i, ch, on, list, l, p;
         switch (d.a) {
+            case "extch":
+                ch = PL.channels[d.i];
+                on = toggleList("ext", ch.u);
+                act("update:panel:extch", { icon: on ? "check-box" : "check-box-outline-blank" });
+                ok(on ? "Канал будет открываться в VLC" : "Канал будет открываться в обычном плеере");
+                act("reload:menu");
+                break;
             case "fav":
                 ch = PL.channels[d.i];
                 on = toggleList("fav", ch.u);
