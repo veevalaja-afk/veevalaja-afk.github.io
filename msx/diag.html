@@ -30,6 +30,21 @@
         }
     }
 
+    /** Какие форматы телевизор декодирует: через MSE (HLS.js) и встроенным плеером. */
+    function codecs() {
+        var MS = window.MediaSource || window.WebKitMediaSource, v = document.createElement("video");
+        function mse(t) { try { return MS && MS.isTypeSupported(t) ? "{col:msx-green}да{col}" : "{col:msx-red}нет{col}"; } catch (e) { return "?"; } }
+        function nat(t) { var r = ""; try { r = v.canPlayType(t); } catch (e) {} return r ? "{col:msx-green}" + r + "{col}" : "{col:msx-red}нет{col}"; }
+        return [
+            "HLS.js (MSE): H264 " + mse('video/mp4; codecs="avc1.64001f"') +
+                "   HEVC " + mse('video/mp4; codecs="hvc1.1.6.L120.90"') + "/" + mse('video/mp4; codecs="hev1.1.6.L120.90"') +
+                "   AAC " + mse('audio/mp4; codecs="mp4a.40.2"') + "   AC3 " + mse('audio/mp4; codecs="ac-3"') +
+                "   E-AC3 " + mse('audio/mp4; codecs="ec-3"') + "   MP2/MP3 " + mse('audio/mpeg'),
+            "Встроенный плеер: HLS " + nat("application/vnd.apple.mpegurl") + "   TS " + nat("video/mp2t") +
+                "   HEVC " + nat('video/mp4; codecs="hvc1.1.6.L120.90"') + "   AC3 " + nat('audio/mp4; codecs="ac-3"')
+        ];
+    }
+
     function storageWorks() {
         try { localStorage.setItem("iptv_test", "1"); var r = localStorage.getItem("iptv_test") == "1"; localStorage.removeItem("iptv_test"); return r; }
         catch (e) { return false; }
@@ -63,6 +78,8 @@
                     { title: "Загрузка данных по HTTPS (для сравнения): " + res.https },
                     { title: "Память на телевизоре (сохранять плейлисты): " + ok(storageWorks()) },
                     { title: "Распаковка .gz в браузере: " + ok(typeof window.DecompressionStream == "function") + "   fetch: " + ok(typeof window.fetch == "function") + "   Promise: " + ok(typeof window.Promise == "function") },
+                    { title: codecs()[0] },
+                    { title: codecs()[1] },
                     { title: "Браузер: {txt:msx-white-soft:" + navigator.userAgent.replace(/[{}]/g, "") + "}" },
                     { type: "button", icon: "play-arrow", title: "▶ Видео по HTTP (поток Apple, только HTTP) — должно показать картинку", playerLabel: "Тест: видео по HTTP", action: "video:" + HTTP_ONLY_HLS },
                     { type: "button", icon: "play-arrow", title: "▶ Видео по HTTPS (для сравнения)", playerLabel: "Тест: видео по HTTPS", action: "video:" + HTTPS_HLS },

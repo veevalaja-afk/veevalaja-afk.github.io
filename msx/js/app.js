@@ -25,7 +25,8 @@
      * Действие воспроизведения. По умолчанию — плагин hls.js от MSX: встроенный плеер
      * Android-приставок HLS-потоки провайдеров не открывает. В настройках можно вернуть встроенный.
      */
-    var HLS_PLUGIN = "http://msx.benzac.de/plugins/hls.html?url=";
+    // Свой видеоплагин рядом с этой страницей: hls.js 1.7 (HEVC/AC-3 в TS) + запасной встроенный плеер ТВ.
+    var HLS_PLUGIN = window.location.href.replace(/[?#].*$/, "").replace(/[^\/]*$/, "") + "video.html?url=";
     /** Внешний плеер (VLC и т. п.) запускается только на Android: там MSX умеет system:tvx:launch. */
     var ANDROID = /Android/i.test(navigator.userAgent);
     var PLAYERS = ANDROID ? ["hls", "native", "ext"] : ["hls", "native"];
