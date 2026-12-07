@@ -496,7 +496,7 @@
                 headline: "IPTV Player", extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
                     { icon: "add", label: "Добавить плейлист", data: req("kbd.add") },
                     { icon: "help-outline", label: "О программе", data: req("about") },
-                    /*DEV*/{ icon: "bug-report", label: "DEV: тест", data: { type: "list", headline: "DEV", template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: { "control:type": "extended", "info:headline": "Тест", "trigger:background": "interaction:commit:message:bgexit", "button:eject:icon": "eject", "button:eject:action": "[interaction:commit:message:keep|player:hide]" } }] } }/*DEV*/
+                    /*DEV*/{ icon: "bug-report", label: "DEV: тест", data: { type: "list", headline: "DEV", template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: { "control:type": "extended", "info:headline": "Тест", "trigger:background": "interaction:commit:message:bgexit", "button:eject:icon": "keyboard-arrow-up", "button:eject:action": "interaction:commit:message:keep" } }] } }/*DEV*/
                 ]
             };
         }
