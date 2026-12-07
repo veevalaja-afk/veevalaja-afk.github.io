@@ -389,6 +389,9 @@
             "iptv:ch": String(i),
             "iptv:live": "1",
             "control:type": "extended",
+            // «Назад» из плеера — остановить видео; кнопка ☰ (на месте «скорости», рядом с ⏏) — в список, канал играет фоном. ⏏ в MSX не настраивается.
+            "trigger:background": "interaction:commit:message:bgexit",
+            "button:speed:display": "true", "button:speed:icon": "list", "button:speed:action": "interaction:commit:message:keep",
             "info:headline": esc(ch.n),
             "info:text": nowNextText(ch),
             "label:extension": "{ico:msx-red:fiber-manual-record} Эфир",
@@ -399,7 +402,7 @@
             "button:restart:action": "interaction:commit:message:fav." + i,
             "button:rewind:display": "false",
             "button:forward:display": "false",
-            "button:speed:display": "false"
+            "button:play_pause:display": "true"
         };
         if (logo) { p["info:image"] = logo; p["info:size"] = "small"; p["info:round"] = "false"; }
         return p;
@@ -594,12 +597,15 @@
         var logo = Epg.logo(ch), r = {
             "iptv:ch": String(i),
             "control:type": "extended",
+            // «Назад» из плеера — остановить видео; кнопка ☰ (на месте «скорости», рядом с ⏏) — в список, канал играет фоном. ⏏ в MSX не настраивается.
+            "trigger:background": "interaction:commit:message:bgexit",
+            "button:speed:display": "true", "button:speed:icon": "list", "button:speed:action": "interaction:commit:message:keep",
             "info:headline": esc(ch.n) + " — " + dayLabel(dayOf(p[0])).toLowerCase() + " " + hm(p[0]) + "–" + hm(p[0] + p[1]),
             "info:text": "{col:msx-white}" + esc(p[2]) + "{col}" + (p[3] ? "{br}" + esc(p[3]) : ""),
             "label:extension": "{ico:history} Архив",
             "button:content:icon": "event-note",
             "button:content:action": "panel:" + req("epg." + i + "." + dayOf(p[0])),
-            "button:speed:display": "false"
+            "button:play_pause:display": "true"
         };
         if (logo) { r["info:image"] = logo; r["info:size"] = "small"; r["info:round"] = "false"; }
         return r;
@@ -679,6 +685,7 @@
                         "{ico:live-tv} OK на канале — смотреть. В плеере: OK — панель, ⏮ ⏭ — соседние каналы,{br}",
                         "{ico:event-note} кнопка «программа» в панели — передачи по дням: ● эфир, {ico:history} запись, {ico:schedule} будущая.{br}",
                         "{ico:star} Избранное — кнопка ★ в панели плеера или в программе канала; там же скрытие канала. Категории скрываются в настройках.{br}",
+                        "{ico:list} Кнопка ☰ в панели плеера — к списку каналов, канал продолжает идти фоном. «Назад» — выйти и остановить.{br}",
                         "{ico:playlist-play} Плейлистов может быть несколько: «Плейлисты» → «Добавить», ссылка вводится с пульта.{br}{br}",
                         "Программа передач: epg.one, обновляется каждые 3 часа."
                     ]
@@ -885,6 +892,7 @@
     }
 
     /* ------------------------ Обработчик MSX ------------------------------ */
+    var keepUntil = 0; // нажата ☰ — следующий уход плеера в фон не останавливает видео
     function Handler() {
         this.init = function () { };
         this.ready = function () { };
@@ -896,6 +904,11 @@
             // Кнопки плеера: «interaction:commit:message:fav.N» (данные-объект в свойствах плеера не передать).
             m = /^fav\.(\d+)$/.exec(data && typeof data.message === "string" ? data.message : "");
             if (m) return command({ a: "fav", i: parseInt(m[1], 10), p: 1 });
+            if (data && data.message === "keep") { keepUntil = new Date().getTime() + 5000; act("back"); return; }
+            if (data && data.message === "bgexit") {
+                if (new Date().getTime() < keepUntil) keepUntil = 0; else act("player:eject");
+                return;
+            }
             if (!d) return;
             if (d.k != null) kbKey(d.k, d.f);
             else if (d.a) command(d);

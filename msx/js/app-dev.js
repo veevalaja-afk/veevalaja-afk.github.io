@@ -495,8 +495,7 @@
             return {
                 headline: "IPTV Player", extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
                     { icon: "add", label: "Добавить плейлист", data: req("kbd.add") },
-                    { icon: "help-outline", label: "О программе", data: req("about") },
-                    /*DEV*/{ icon: "bug-report", label: "DEV: тест", data: req("dev") }/*DEV*/
+                    { icon: "help-outline", label: "О программе", data: req("about") }
                 ]
             };
         }
@@ -686,6 +685,7 @@
                         "{ico:live-tv} OK на канале — смотреть. В плеере: OK — панель, ⏮ ⏭ — соседние каналы,{br}",
                         "{ico:event-note} кнопка «программа» в панели — передачи по дням: ● эфир, {ico:history} запись, {ico:schedule} будущая.{br}",
                         "{ico:star} Избранное — кнопка ★ в панели плеера или в программе канала; там же скрытие канала. Категории скрываются в настройках.{br}",
+                        "{ico:list} Кнопка ☰ в панели плеера — к списку каналов, канал продолжает идти фоном. «Назад» — выйти и остановить.{br}",
                         "{ico:playlist-play} Плейлистов может быть несколько: «Плейлисты» → «Добавить», ссылка вводится с пульта.{br}{br}",
                         "Программа передач: epg.one, обновляется каждые 3 часа."
                     ]
@@ -892,7 +892,7 @@
     }
 
     /* ------------------------ Обработчик MSX ------------------------------ */
-    var keepUntil = 0; // нажата ⏏ — следующий уход плеера в фон не останавливает видео
+    var keepUntil = 0; // нажата ☰ — следующий уход плеера в фон не останавливает видео
     function Handler() {
         this.init = function () { };
         this.ready = function () { };
@@ -904,7 +904,6 @@
             // Кнопки плеера: «interaction:commit:message:fav.N» (данные-объект в свойствах плеера не передать).
             m = /^fav\.(\d+)$/.exec(data && typeof data.message === "string" ? data.message : "");
             if (m) return command({ a: "fav", i: parseInt(m[1], 10), p: 1 });
-            /*DBG*/if (data && (data.message === "keep" || data.message === "bgexit")) info("DBG " + data.message + " " + (new Date().getTime() % 100000));/*DBG*/
             if (data && data.message === "keep") { keepUntil = new Date().getTime() + 5000; act("back"); return; }
             if (data && data.message === "bgexit") {
                 if (new Date().getTime() < keepUntil) keepUntil = 0; else act("player:eject");
@@ -962,7 +961,6 @@
                         return callback(hideGroupsContent());
                     case "hiddench":
                         return callback(hiddenChannelsContent());
-                    /*DEV*/case "dev": return callback({ type: "list", headline: "DEV", template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: liveProps({ n: "Тест", u: "test", g: 0 }, 0) }] });/*DEV*/
                     case "about":
                         return callback(aboutContent());
                 }
