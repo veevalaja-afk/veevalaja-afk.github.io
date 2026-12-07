@@ -1,0 +1,9 @@
+{
+    "name": "IPTV Player (тест)",
+    "version": "0.0.1",
+    "parameter": "content:request:interaction:init@https://veevalaja-afk.github.io/msx/test.html",
+    "launcher": {
+        "icon": "live-tv",
+        "color": "msx-black-soft"
+    }
+}
