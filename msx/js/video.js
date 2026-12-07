@@ -9,6 +9,7 @@
 function IptvVideo() {
     var player = null, hls = null, url = "", engine = "", started = false, ended = false;
     var hasVideo = false, mediaRecovered = false, netRetries = 0, picTimer = null, nativeTried = false;
+    var audioDropped = false, retriedHls = false;
 
     var codecInfo = "", statusTimer = null;
     function log(t) { TVXVideoPlugin.debug("IPTV video: " + t); }
@@ -65,6 +66,16 @@ function IptvVideo() {
         if (!player || !player.error) return;
         var code = player.error.code;
         if (engine === "hls") { fallback("ошибка " + code); return; }
+        // Встроенный плеер не смог, а через HLS.js была картинка (не было только звука) —
+        // лучше показать видео без звука, чем ошибку.
+        if (audioDropped && !retriedHls) {
+            retriedHls = true;
+            try { player.removeAttribute("src"); player.load(); } catch (e) {}
+            status("Звук этого канала (AC3/Dolby) телевизор не воспроизводит — показываю без звука." +
+                (/Android/i.test(navigator.userAgent) ? " Со звуком: программа канала → «Смотреть во внешнем плеере»." : ""));
+            startHls();
+            return;
+        }
         TVXVideoPlugin.stopLoading();
         TVXVideoPlugin.error(code === 3 || code === 4
             ? "Телевизор не может воспроизвести формат этого канала (код " + code + ")"
@@ -124,7 +135,8 @@ function IptvVideo() {
             log(codecInfo);
             // Видео без звука: hls.js отбросил дорожку, которую не принимает браузер (обычно AC-3).
             // Отдельные аудиодорожки (EXT-X-MEDIA) приходят своим потоком — их не трогаем.
-            if (t.video && !t.audio && !t.audiovideo && !(hls.audioTracks && hls.audioTracks.length)) {
+            if (!retriedHls && t.video && !t.audio && !t.audiovideo && !(hls.audioTracks && hls.audioTracks.length)) {
+                audioDropped = true;
                 fallback("звук не поддерживается браузером (AC3?)");
             }
         });
