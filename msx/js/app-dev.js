@@ -391,7 +391,7 @@
             "control:type": "extended",
             // «Назад» из плеера — остановить видео; кнопка ⏏ справа внизу — в список, канал играет фоном.
             "trigger:background": "interaction:commit:message:bgexit",
-            "button:eject:icon": "eject", "button:eject:action": "interaction:commit:message:keep",
+            "button:eject:icon": "keyboard-arrow-up", "button:eject:action": "interaction:commit:message:keep",
             "info:headline": esc(ch.n),
             "info:text": nowNextText(ch),
             "label:extension": "{ico:msx-red:fiber-manual-record} Эфир",
@@ -600,7 +600,7 @@
             "control:type": "extended",
             // «Назад» из плеера — остановить видео; кнопка ⏏ справа внизу — в список, канал играет фоном.
             "trigger:background": "interaction:commit:message:bgexit",
-            "button:eject:icon": "eject", "button:eject:action": "interaction:commit:message:keep",
+            "button:eject:icon": "keyboard-arrow-up", "button:eject:action": "interaction:commit:message:keep",
             "info:headline": esc(ch.n) + " — " + dayLabel(dayOf(p[0])).toLowerCase() + " " + hm(p[0]) + "–" + hm(p[0] + p[1]),
             "info:text": "{col:msx-white}" + esc(p[2]) + "{col}" + (p[3] ? "{br}" + esc(p[3]) : ""),
             "label:extension": "{ico:history} Архив",
