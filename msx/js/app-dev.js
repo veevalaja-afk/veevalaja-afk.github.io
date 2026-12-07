@@ -993,7 +993,7 @@
                         return callback(hiddenChannelsContent());
                     case "about":
                         return callback(aboutContent());
-                    /*DEV*/case "dev": return callback({ type: "list", headline: "DEV", cache: false, template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: liveProps({ n: "Тест", u: "test", g: 0 }, 0) }] });/*DEV*/
+                    /*DEV*/case "dev": return callback({ type: "list", headline: "DEV", cache: false, template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:plugin:" + HLS_PLUGIN + encodeURIComponent("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8") + "&clk=tr", properties: liveProps({ n: "Тест", u: "test", g: 0 }, 0) }] });/*DEV*/
                 }
             } catch (e) {
                 return callback(errorContent("Ошибка: " + e.message));
