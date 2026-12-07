@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>IPTV Player - тест телевизора</title>
+    <script type="text/javascript" src="//msx.benzac.de/js/tvx-plugin.min.js"></script>
+    <script type="text/javascript">
+    /* Тест возможностей телевизора для MSX-версии IPTV Player (только ES5). */
+    var HTTP_ONLY_HLS = "http://devimages.apple.com/iphone/samples/bipbop/bipbopall.m3u8";
+    var HTTPS_HLS = "https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8";
+    var EPG_HTTP = "http://cdn.epg.one/epg.xml.gz";
+    var EPG_HTTPS = "https://cdn.epg.one/epg.xml.gz";
+
+    function ok(v) { return v ? "{col:msx-green}ДА{col}" : "{col:msx-red}НЕТ{col}"; }
+
+    function probe(url, done) {
+        var finished = false;
+        var t0 = new Date().getTime();
+        function end(res) { if (!finished) { finished = true; done(res + " (" + (new Date().getTime() - t0) + " мс)"); } }
+        try {
+            var x = new XMLHttpRequest();
+            x.open("HEAD", url, true);
+            x.timeout = 10000;
+            x.onload = function () { end(x.status >= 200 && x.status < 400 ? "{col:msx-green}загружается{col}, код " + x.status : "{col:msx-yellow}ответ " + x.status + "{col}"); };
+            x.onerror = function () { end("{col:msx-red}заблокировано{col}"); };
+            x.ontimeout = function () { end("{col:msx-red}нет ответа{col}"); };
+            x.send();
+        } catch (e) {
+            end("{col:msx-red}ошибка: " + e.message + "{col}");
+        }
+    }
+
+    function storageWorks() {
+        try { localStorage.setItem("iptv_test", "1"); var r = localStorage.getItem("iptv_test") == "1"; localStorage.removeItem("iptv_test"); return r; }
+        catch (e) { return false; }
+    }
+
+    function TestHandler() {
+        var appInfo = "?";
+        this.init = function () {};
+        this.ready = function () {
+            TVXInteractionPlugin.requestData("info", function (data) {
+                try {
+                    var a = data && data.info && data.info.application ? data.info.application : null;
+                    var f = data && data.info && data.info.framework ? data.info.framework : null;
+                    appInfo = (a ? (a.name + " " + a.version) : "?") + (f ? (" / " + (f.name || "") + " " + (f.version || "")) : "");
+                } catch (e) { appInfo = "?"; }
+            });
+        };
+        this.handleEvent = function () {};
+        this.handleData = function () {};
+        this.handleRequest = function (dataId, data, callback) {
+            if (dataId != "init") { callback(null); return; }
+            var res = {};
+            var left = 2;
+            function finish() {
+                if (--left > 0) return;
+                var secure = window.location.protocol == "https:";
+                var items = [
+                    { title: "Программа MSX: " + appInfo },
+                    { title: "Страница плагина открыта по: " + window.location.protocol.replace(":", "").toUpperCase() },
+                    { title: "Загрузка данных по HTTP (как ваши плейлисты): " + res.http },
+                    { title: "Загрузка данных по HTTPS (для сравнения): " + res.https },
+                    { title: "Память на телевизоре (сохранять плейлисты): " + ok(storageWorks()) },
+                    { title: "Распаковка .gz в браузере: " + ok(typeof window.DecompressionStream == "function") + "   fetch: " + ok(typeof window.fetch == "function") + "   Promise: " + ok(typeof window.Promise == "function") },
+                    { title: "Браузер: {txt:msx-white-soft:" + navigator.userAgent.replace(/[{}]/g, "") + "}" },
+                    { type: "button", icon: "play-arrow", title: "▶ Видео по HTTP (поток Apple, только HTTP) — должно показать картинку", playerLabel: "Тест: видео по HTTP", action: "video:" + HTTP_ONLY_HLS },
+                    { type: "button", icon: "play-arrow", title: "▶ Видео по HTTPS (для сравнения)", playerLabel: "Тест: видео по HTTPS", action: "video:" + HTTPS_HLS },
+                    { type: "button", icon: "refresh", title: "↻ Повторить тест", action: "reload:content" }
+                ];
+                callback({
+                    type: "list",
+                    headline: "IPTV Player — проверка телевизора",
+                    cache: false,
+                    reuse: false,
+                    template: { type: "separate", layout: "0,0,12,1", color: "msx-glass", enumerate: false },
+                    items: items
+                });
+            }
+            probe(EPG_HTTP, function (r) { res.http = r; finish(); });
+            probe(EPG_HTTPS, function (r) { res.https = r; finish(); });
+        };
+    }
+
+    TVXPluginTools.onReady(function () {
+        TVXInteractionPlugin.setupHandler(new TestHandler());
+        TVXInteractionPlugin.init();
+    });
+    </script>
+</head>
+<body></body>
+</html>

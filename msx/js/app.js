@@ -813,6 +813,10 @@
                 switch (kind) {
                     case "start":
                         return callback({ name: "IPTV Player", version: VERSION, reference: req("menu") });
+                    case "init":
+                        // Старые плитки «content:request:interaction:init@…/test.html» — открываем плеер.
+                        act("menu:" + req("start"));
+                        return callback({ type: "list", headline: "IPTV Player", items: [] });
                     case "menu":
                         return withPlaylist(menu);
                     case "list":
