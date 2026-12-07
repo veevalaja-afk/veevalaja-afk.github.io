@@ -9,7 +9,10 @@
 
     var VERSION = "1.0.0";
     var BASE = window.location.href.replace(/[?#].*$/, "").replace(/[^\/]*$/, "");
-    var SELF = BASE + "plugin.html";
+    var SELF = window.location.href.replace(/[?#].*$/, ""); // plugin.html (или тестовая копия)
+    /* Оформление как в Android-версии: тёмно-синий фон, карточки #262E42, акцент красный. */
+    var BG = BASE + "img/bg.png";
+    var C = { card: "#262E42", logo: "#1B2233", panel: "rgba(22,29,46,0.92)", bar: "#DDE2EE", barBack: "#4A5470", accent: "#E53935" };
     var EPG = BASE.replace(/msx\/$/, "") + "epg/";
     var CLOCK = "{ico:access-time} {now:time:hh:mm}";
     var DAY = 1440; // минут в сутках
@@ -409,7 +412,9 @@
             image: logo || null,
             imageFiller: "fit",
             playerLabel: num + ". " + esc(ch.n),
-            properties: liveProps(ch, i)
+            properties: liveProps(ch, i),
+            // В фокусе — программа канала в колонке справа (как в Android-версии).
+            selection: { action: "interaction:commit", data: { a: "sel", i: i } }
         };
         setPlay(it, ch.u, ch);
         if (isExt(ch) && playerMode() !== "ext") it.title += " {ico:msx-white-soft:open-in-new}";
@@ -419,17 +424,52 @@
         return it;
     }
     function channelList(title, ids, emptyText) {
-        var last = Store.get(per("last"), null), items = [], i;
-        for (i = 0; i < ids.length; i++) items.push(channelItem(ids[i], i + 1, PL.channels[ids[i]].u === last));
+        var last = Store.get(per("last"), null), items = [], i, focusIdx = -1;
+        for (i = 0; i < ids.length; i++) {
+            items.push(channelItem(ids[i], i + 1, PL.channels[ids[i]].u === last));
+            if (PL.channels[ids[i]].u === last) focusIdx = ids[i];
+        }
         if (!items.length) items.push({ type: "button", icon: "info", title: emptyText || "Каналов нет", action: "back" });
         return {
             type: "list", headline: title, extension: CLOCK, cache: false,
             template: {
-                layout: "0,0,6,1", color: "msx-glass", imageWidth: 1.2, imageFiller: "fit",
-                progressColor: "msx-white", progress: -1
+                layout: "0,0,7,1", color: C.card, imageWidth: 1.3, imageFiller: "fit",
+                progressColor: C.bar, progressBackColor: C.barBack, progress: -1
             },
+            underlay: { items: sideItems(focusIdx >= 0 ? focusIdx : ids[0]) },
             items: items
         };
+    }
+    /** Колонка справа (подложка списка): логотип канала и программа. */
+    function sideItems(i) {
+        var d = sideData(i) || { headline: "", text: "", image: null };
+        return [
+            { id: "sidelogo", type: "space", layout: "7,0,5,2", offset: "0.2,0,-0.2,0", color: C.logo, image: d.image || BG, imageFiller: "fit" },
+            { id: "side", type: "space", layout: "7,2,5,4", offset: "0.2,0,-0.2,0", color: C.panel, headline: d.headline, text: d.text }
+        ];
+    }
+    function sideInfo(i) {
+        var d = sideData(i);
+        if (!d) return;
+        // Элементы подложки MSX адресует с приставкой «underlay:».
+        act("update:content:underlay:sidelogo", { image: d.image || BG });
+        act("update:content:underlay:side", { headline: d.headline, text: d.text });
+    }
+    function sideData(i) {
+        var ch = PL && PL.channels[i], nn, t = nowMin(), s = [], logo, el;
+        if (!ch) return null;
+        nn = nowNext(ch); logo = Epg.logo(ch);
+        s.push("{col:msx-white-soft}" + esc(PL.groups[ch.g] || "") + "{col}");
+        if (nn.cur) {
+            el = t - nn.cur[0];
+            s.push("{br}{ico:msx-red:fiber-manual-record} {col:msx-white}Сейчас " + hm(nn.cur[0]) + "–" + hm(nn.cur[0] + nn.cur[1]) + "{col}");
+            s.push("{br}" + esc(nn.cur[2]));
+            s.push("{br}{col:msx-white-soft}идёт " + dur(el) + " из " + dur(nn.cur[1]) + "{col}");
+        }
+        if (nn.next) s.push("{br}{br}{col:msx-white}Далее " + hm(nn.next[0]) + "{col}{br}" + esc(nn.next[2]));
+        if (!nn.cur && !nn.next) s.push("{br}{br}Нет программы передач");
+        if (ch.a > 0) s.push("{br}{br}{ico:history} Архив " + ch.a + " дн. — кнопка программы в плеере");
+        return { headline: esc(ch.n), text: s.join(""), image: logo };
     }
 
     /* ----------------------------- Экраны --------------------------------- */
@@ -449,7 +489,7 @@
         var list = playlists(), cur = playlistById(currentId()), m = [], i, cnt = {}, vis, hg, f;
         if (!cur) {
             return {
-                headline: "IPTV Player", extension: CLOCK, flag: "iptv", menu: [
+                headline: "IPTV Player", extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
                     { icon: "add", label: "Добавить плейлист", data: req("kbd.add") },
                     { icon: "help-outline", label: "О программе", data: req("about") }
                 ]
@@ -471,7 +511,7 @@
         m.push({ icon: "playlist-play", label: "Плейлисты", extensionLabel: esc(cur.name), data: req("pls") });
         m.push({ icon: "settings", label: "Настройки", data: req("settings") });
         if (!PL) m.unshift({ icon: "error", label: "Плейлист не загружен", data: errorContent(loadError || "нет связи") });
-        return { headline: esc(cur.name), extension: CLOCK, flag: "iptv", menu: m };
+        return { headline: esc(cur.name), extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: m };
     }
 
     function listContent(key) {
@@ -758,6 +798,9 @@
     function command(d) {
         var i, ch, on, list, l, p;
         switch (d.a) {
+            case "sel":
+                sideInfo(d.i);
+                break;
             case "extch":
                 ch = PL.channels[d.i];
                 on = toggleList("ext", ch.u);
@@ -853,8 +896,10 @@
             if (d.k != null) kbKey(d.k, d.f);
             else if (d.a) command(d);
         };
-        this.handleRequest = function (dataId, data, callback) {
+        this.handleRequest = function (dataId, data, reply) {
             var parts = String(dataId).split("."), kind = parts[0];
+            // Свой фон у каждого экрана (у панелей MSX его не показывает).
+            function callback(r) { if (r && !r.background) r.background = BG; reply(r); }
             function withPlaylist(build) {
                 loadPlaylist(false, function (err) {
                     loadError = err;
