@@ -899,7 +899,7 @@
         this.handleData = function (data) {
             var d = data && data.data, m;
             // Кнопки плеера: «interaction:commit:message:fav.N» (данные-объект в свойствах плеера не передать).
-            m = /(?:^|[^a-z])fav\.(\d+)/.exec(typeof d === "string" ? d : d && typeof d.message === "string" ? d.message : "");
+            m = /^fav\.(\d+)$/.exec(data && typeof data.message === "string" ? data.message : "");
             if (m) return command({ a: "fav", i: parseInt(m[1], 10), p: 1 });
             if (!d) { info("DEBUG data: " + JSON.stringify(data)); return; }
             if (d.k != null) kbKey(d.k, d.f);
