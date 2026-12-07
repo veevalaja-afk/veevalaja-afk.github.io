@@ -896,8 +896,10 @@
             if (d.k != null) kbKey(d.k, d.f);
             else if (d.a) command(d);
         };
-        this.handleRequest = function (dataId, data, callback) {
+        this.handleRequest = function (dataId, data, reply) {
             var parts = String(dataId).split("."), kind = parts[0];
+            // Свой фон у каждого экрана (у панелей MSX его не показывает).
+            function callback(r) { if (r && !r.background) r.background = BG; reply(r); }
             function withPlaylist(build) {
                 loadPlaylist(false, function (err) {
                     loadError = err;
