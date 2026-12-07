@@ -36,7 +36,8 @@
     }
     function extLaunch(it, url) {
         it.action = "system:tvx:launch:org.videolan.vlc"; // без пакета Android показывает выбор плеера
-        it.data = { uri: url, type: "video/*" };
+        // Сразу экран видео VLC: через StartActivity VLC спрашивает доступ к файлам.
+        it.data = { uri: url, type: "video/*", component: { "package": "org.videolan.vlc", "class": "org.videolan.vlc.gui.video.VideoPlayerActivity" } };
         return it;
     }
     /** Записывает в пункт действие воспроизведения выбранным плеером. */
