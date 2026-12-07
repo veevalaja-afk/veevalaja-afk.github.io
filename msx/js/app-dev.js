@@ -391,7 +391,7 @@
             "control:type": "extended",
             // «Назад» из плеера — остановить видео; кнопка ⏏ справа внизу — в список, канал играет фоном.
             "trigger:background": "interaction:commit:message:bgexit",
-            "button:eject:icon": "eject", "button:eject:action": "[interaction:commit:message:keep|player:hide]",
+            "button:eject:icon": "eject", "button:eject:action": "interaction:commit:message:keep",
             "info:headline": esc(ch.n),
             "info:text": nowNextText(ch),
             "label:extension": "{ico:msx-red:fiber-manual-record} Эфир",
@@ -600,7 +600,7 @@
             "control:type": "extended",
             // «Назад» из плеера — остановить видео; кнопка ⏏ справа внизу — в список, канал играет фоном.
             "trigger:background": "interaction:commit:message:bgexit",
-            "button:eject:icon": "eject", "button:eject:action": "[interaction:commit:message:keep|player:hide]",
+            "button:eject:icon": "eject", "button:eject:action": "interaction:commit:message:keep",
             "info:headline": esc(ch.n) + " — " + dayLabel(dayOf(p[0])).toLowerCase() + " " + hm(p[0]) + "–" + hm(p[0] + p[1]),
             "info:text": "{col:msx-white}" + esc(p[2]) + "{col}" + (p[3] ? "{br}" + esc(p[3]) : ""),
             "label:extension": "{ico:history} Архив",
@@ -905,7 +905,7 @@
             m = /^fav\.(\d+)$/.exec(data && typeof data.message === "string" ? data.message : "");
             if (m) return command({ a: "fav", i: parseInt(m[1], 10), p: 1 });
             /*DBG*/if (data && (data.message === "keep" || data.message === "bgexit")) info("DBG " + data.message + " " + (new Date().getTime() % 100000));/*DBG*/
-            if (data && data.message === "keep") { keepUntil = new Date().getTime() + 5000; return; }
+            if (data && data.message === "keep") { keepUntil = new Date().getTime() + 5000; act("back"); return; }
             if (data && data.message === "bgexit") {
                 if (new Date().getTime() < keepUntil) keepUntil = 0; else act("player:eject");
                 return;
