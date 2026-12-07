@@ -932,14 +932,13 @@
             else if (d.a) command(d);
         };
         this.handleRequest = function (dataId, data, reply) {
-            var parts = String(dataId).split("."), kind = parts[0];
+            var parts = String(dataId).split("."), kind = parts[0], isCopy = false;
             if (kind === "bg") { isCopy = true; dataId = parts.slice(1).join("."); parts = parts.slice(1); kind = parts[0]; }
             else if (kind === "list" || kind === "dev") {
                 if (bgPending) { bgPending = false; act("player:show"); }
                 lastList = dataId;
             }
             // Свой фон у каждого экрана (у панелей MSX его не показывает).
-            var isCopy = false;
             function callback(r) {
                 if (r && !r.background) r.background = BG;
                 if (r && isCopy) delete r.ready; // копия списка после ☰ — без хука возврата
