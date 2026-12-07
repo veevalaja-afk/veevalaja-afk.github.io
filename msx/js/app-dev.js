@@ -816,7 +816,8 @@
             case "fav":
                 ch = PL.channels[d.i];
                 on = toggleList("fav", ch.u);
-                if (d.p) act("player:button:restart:setup", { icon: on ? "star" : "star-border" }); // проба: обновить значок в панели
+                // Кнопка ★ в панели плеера: setup заменяет кнопку целиком — передаём и значок, и действие.
+                if (d.p) act("player:button:restart:setup", { icon: on ? "star" : "star-border", action: "interaction:commit:message:fav." + d.i });
                 else act("update:panel:fav", { icon: on ? "star" : "star-border", label: on ? "Убрать из избранного" : "Добавить в избранное" });
                 ok(on ? "Добавлено в избранное" : "Убрано из избранного");
                 act("reload:menu");
