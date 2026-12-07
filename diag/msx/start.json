@@ -1,0 +1,9 @@
+{
+    "name": "IPTV Player — проверка",
+    "version": "1.0.0",
+    "parameter": "content:request:interaction:init@http://veeiptv.duckdns.org/msx/diag.html",
+    "launcher": {
+        "icon": "build",
+        "color": "msx-black-soft"
+    }
+}
