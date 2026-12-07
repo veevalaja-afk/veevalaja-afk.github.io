@@ -441,7 +441,6 @@
                 progressColor: C.bar, progressBackColor: C.barBack, progress: -1
             },
             underlay: { items: sideItems(focusIdx >= 0 ? focusIdx : ids[0]) },
-            ready: { action: "interaction:commit:message:lready" },
             items: items
         };
     }
@@ -888,7 +887,6 @@
         if (!PL || i < 0 || !PL.channels[i]) return;
         ch = PL.channels[i];
         Store.set(per("last"), ch.u);
-        bgPending = false; // выбран канал — обычная навигация
         if (TVXPropertyTools.getNum(infoData, "iptv:live", 0) === 1) {
             Epg.ensure(function () { act("player:info:text:" + nowNextText(ch)); });
         }
@@ -896,7 +894,6 @@
 
     /* ------------------------ Обработчик MSX ------------------------------ */
     var lastList = null; // последний открытый список каналов (id запроса)
-    var bgPending = false; // открыта копия списка после ☰ — возврат к исходному списку показывает плеер
     var keepUntil = 0; // нажата ☰ — следующий уход плеера в фон не останавливает видео
     function Handler() {
         this.init = function () { };
@@ -909,22 +906,16 @@
             // Кнопки плеера: «interaction:commit:message:fav.N» (данные-объект в свойствах плеера не передать).
             m = /^fav\.(\d+)$/.exec(data && typeof data.message === "string" ? data.message : "");
             if (m) return command({ a: "fav", i: parseInt(m[1], 10), p: 1 });
-            /*DBG*/if (data && /^(keep|bgexit)$/.test(data.message)) info("DBG " + data.message + " bg=" + bgPending + " list=" + lastList);/*DBG*/
             if (data && data.message === "keep") {
-                // ☰: поверх открываем копию текущего списка. «Назад» с неё возвращает к исходному списку —
-                // он без кэша, MSX запрашивает его заново, и тут мы снова показываем плеер (= «скрыть меню»).
+                // ☰: открываем список каналов из плеера (видео уходит в фон). MSX помнит, что страница
+                // открыта из плеера, и «Назад» с неё возвращает к каналу на весь экран — просто скрывает список.
                 keepUntil = new Date().getTime() + 5000;
-                if (lastList) { bgPending = true; act("content:request:interaction:bg." + lastList + "@" + SELF); }
+                if (lastList) act("content:request:interaction:" + lastList + "@" + SELF);
                 else act("back");
                 return;
             }
-            if (data && data.message === "lready") {
-                /*DBG*/info("DBG lready bg=" + bgPending);/*DBG*/
-                if (bgPending) { bgPending = false; act("player:show"); }
-                return;
-            }
             if (data && data.message === "bgexit") {
-                if (new Date().getTime() < keepUntil) keepUntil = 0; else { bgPending = false; act("player:eject"); }
+                if (new Date().getTime() < keepUntil) keepUntil = 0; else act("player:eject");
                 return;
             }
             if (!d) return;
@@ -932,18 +923,10 @@
             else if (d.a) command(d);
         };
         this.handleRequest = function (dataId, data, reply) {
-            var parts = String(dataId).split("."), kind = parts[0], isCopy = false;
-            if (kind === "bg") { isCopy = true; dataId = parts.slice(1).join("."); parts = parts.slice(1); kind = parts[0]; }
-            else if (kind === "list" || kind === "dev") {
-                if (bgPending) { bgPending = false; act("player:show"); }
-                lastList = dataId;
-            }
+            var parts = String(dataId).split("."), kind = parts[0];
+            if (kind === "list" || kind === "dev") lastList = dataId;
             // Свой фон у каждого экрана (у панелей MSX его не показывает).
-            function callback(r) {
-                if (r && !r.background) r.background = BG;
-                if (r && isCopy) delete r.ready; // копия списка после ☰ — без хука возврата
-                reply(r);
-            }
+            function callback(r) { if (r && !r.background) r.background = BG; reply(r); }
             function withPlaylist(build) {
                 loadPlaylist(false, function (err) {
                     loadError = err;
@@ -990,7 +973,7 @@
                         return callback(hiddenChannelsContent());
                     case "about":
                         return callback(aboutContent());
-                    /*DEV*/case "dev": return callback({ type: "list", headline: "DEV", cache: false, ready: { action: "interaction:commit:message:lready" }, template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: liveProps({ n: "Тест", u: "test", g: 0 }, 0) }] });/*DEV*/
+                    /*DEV*/case "dev": return callback({ type: "list", headline: "DEV", cache: false, template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: liveProps({ n: "Тест", u: "test", g: 0 }, 0) }] });/*DEV*/
                 }
             } catch (e) {
                 return callback(errorContent("Ошибка: " + e.message));
