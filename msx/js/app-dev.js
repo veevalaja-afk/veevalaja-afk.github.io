@@ -395,7 +395,9 @@
             "label:extension": "{ico:msx-red:fiber-manual-record} Эфир",
             "button:content:icon": "event-note",
             "button:content:action": "panel:" + req("epg." + i + ".0"),
-            "button:restart:display": "false",
+            // Кнопка «перезапуск» в эфире не нужна — на её месте ★ избранное.
+            "button:restart:icon": isFav(ch) ? "star" : "star-border",
+            "button:restart:action": "interaction:commit:message:fav." + i,
             "button:rewind:display": "false",
             "button:forward:display": "false",
             "button:speed:display": "false"
@@ -811,7 +813,8 @@
             case "fav":
                 ch = PL.channels[d.i];
                 on = toggleList("fav", ch.u);
-                act("update:panel:fav", { icon: on ? "star" : "star-border", label: on ? "Убрать из избранного" : "Добавить в избранное" });
+                if (d.p) act("player:button:restart:setup", { icon: on ? "star" : "star-border" }); // проба: обновить значок в панели
+                else act("update:panel:fav", { icon: on ? "star" : "star-border", label: on ? "Убрать из избранного" : "Добавить в избранное" });
                 ok(on ? "Добавлено в избранное" : "Убрано из избранного");
                 act("reload:menu");
                 break;
@@ -891,10 +894,14 @@
             if (data && data.event === "video:load") onVideoLoad(data.info);
         };
         this.handleData = function (data) {
-            var d = data && data.data;
-            if (!d) return;
+            var d = data && data.data, m;
+            // Кнопки плеера: «interaction:commit:message:fav.N» (данные-объект в свойствах плеера не передать).
+            m = /(?:^|[^a-z])fav\.(\d+)/.exec(typeof d === "string" ? d : d && typeof d.message === "string" ? d.message : "");
+            if (m) return command({ a: "fav", i: parseInt(m[1], 10), p: 1 });
+            if (!d) { info("DEBUG data: " + JSON.stringify(data)); return; }
             if (d.k != null) kbKey(d.k, d.f);
             else if (d.a) command(d);
+            else info("DEBUG data: " + JSON.stringify(data));
         };
         this.handleRequest = function (dataId, data, reply) {
             var parts = String(dataId).split("."), kind = parts[0];
