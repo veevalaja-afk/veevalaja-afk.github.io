@@ -389,7 +389,7 @@
             "iptv:ch": String(i),
             "iptv:live": "1",
             "control:type": "extended",
-            // «Назад» из плеера — остановить видео; кнопка ⏏ справа внизу — в список, канал играет фоном.
+            // «Назад» из плеера — остановить видео; кнопка ☰ (на месте «скорости», рядом с ⏏) — в список, канал играет фоном. ⏏ в MSX не настраивается.
             "trigger:background": "interaction:commit:message:bgexit",
             "button:speed:display": "true", "button:speed:icon": "list", "button:speed:action": "interaction:commit:message:keep",
             "info:headline": esc(ch.n),
@@ -402,7 +402,7 @@
             "button:restart:action": "interaction:commit:message:fav." + i,
             "button:rewind:display": "false",
             "button:forward:display": "false",
-            "button:speed:display": "false"
+            "button:play_pause:display": "true"
         };
         if (logo) { p["info:image"] = logo; p["info:size"] = "small"; p["info:round"] = "false"; }
         return p;
@@ -598,7 +598,7 @@
         var logo = Epg.logo(ch), r = {
             "iptv:ch": String(i),
             "control:type": "extended",
-            // «Назад» из плеера — остановить видео; кнопка ⏏ справа внизу — в список, канал играет фоном.
+            // «Назад» из плеера — остановить видео; кнопка ☰ (на месте «скорости», рядом с ⏏) — в список, канал играет фоном. ⏏ в MSX не настраивается.
             "trigger:background": "interaction:commit:message:bgexit",
             "button:speed:display": "true", "button:speed:icon": "list", "button:speed:action": "interaction:commit:message:keep",
             "info:headline": esc(ch.n) + " — " + dayLabel(dayOf(p[0])).toLowerCase() + " " + hm(p[0]) + "–" + hm(p[0] + p[1]),
@@ -606,7 +606,7 @@
             "label:extension": "{ico:history} Архив",
             "button:content:icon": "event-note",
             "button:content:action": "panel:" + req("epg." + i + "." + dayOf(p[0])),
-            "button:speed:display": "false"
+            "button:play_pause:display": "true"
         };
         if (logo) { r["info:image"] = logo; r["info:size"] = "small"; r["info:round"] = "false"; }
         return r;
