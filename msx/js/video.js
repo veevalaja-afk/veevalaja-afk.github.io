@@ -89,7 +89,14 @@ function IptvVideo() {
         player.src = url;
         player.load();
     }
+    var pending = false;
+    /** Переход откладываем: его вызывают изнутри обработчиков событий hls.js. */
     function fallback(reason) {
+        if (pending) return;
+        pending = true;
+        setTimeout(function () { pending = false; if (player) doFallback(reason); }, 0);
+    }
+    function doFallback(reason) {
         clearPic();
         if (nativeTried) {
             TVXVideoPlugin.stopLoading();
