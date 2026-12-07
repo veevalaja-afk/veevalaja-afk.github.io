@@ -115,6 +115,11 @@ function IptvVideo() {
             codecInfo = "Поток: " + (t.video ? t.video.codec : t.audiovideo ? t.audiovideo.codec : "без видео") +
                 " / " + (t.audio ? t.audio.codec : "-") + ".";
             log(codecInfo);
+            // Видео без звука: hls.js отбросил дорожку, которую не принимает браузер (обычно AC-3).
+            // Отдельные аудиодорожки (EXT-X-MEDIA) приходят своим потоком — их не трогаем.
+            if (t.video && !t.audio && !t.audiovideo && !(hls.audioTracks && hls.audioTracks.length)) {
+                fallback("звук не поддерживается браузером (AC3?)");
+            }
         });
         hls.on(Hls.Events.BUFFER_CODECS, function (ev, data) {
             if (data && (data.video || data.audiovideo)) hasVideo = true;
