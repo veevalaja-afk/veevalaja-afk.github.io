@@ -35,7 +35,7 @@
         return PLAYERS.indexOf(m) < 0 ? "hls" : m;
     }
     function extLaunch(it, url) {
-        it.action = "system:tvx:launch";
+        it.action = "system:tvx:launch:org.videolan.vlc"; // без пакета Android показывает выбор плеера
         it.data = { uri: url, type: "video/*" };
         return it;
     }
