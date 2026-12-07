@@ -685,7 +685,7 @@
                         "{ico:live-tv} OK на канале — смотреть. В плеере: OK — панель, ⏮ ⏭ — соседние каналы,{br}",
                         "{ico:event-note} кнопка «программа» в панели — передачи по дням: ● эфир, {ico:history} запись, {ico:schedule} будущая.{br}",
                         "{ico:star} Избранное — кнопка ★ в панели плеера или в программе канала; там же скрытие канала. Категории скрываются в настройках.{br}",
-                        "{ico:list} Кнопка ☰ в панели плеера — к списку каналов, канал продолжает идти фоном. «Назад» — выйти и остановить.{br}",
+                        "{ico:list} Кнопка ☰ в панели плеера — список каналов поверх идущего канала, «Назад» его скрывает. «Назад» в плеере — выйти и остановить.{br}",
                         "{ico:playlist-play} Плейлистов может быть несколько: «Плейлисты» → «Добавить», ссылка вводится с пульта.{br}{br}",
                         "Программа передач: epg.one, обновляется каждые 3 часа."
                     ]
@@ -892,6 +892,7 @@
     }
 
     /* ------------------------ Обработчик MSX ------------------------------ */
+    var lastList = null; // последний открытый список каналов (id запроса)
     var keepUntil = 0; // нажата ☰ — следующий уход плеера в фон не останавливает видео
     function Handler() {
         this.init = function () { };
@@ -904,7 +905,14 @@
             // Кнопки плеера: «interaction:commit:message:fav.N» (данные-объект в свойствах плеера не передать).
             m = /^fav\.(\d+)$/.exec(data && typeof data.message === "string" ? data.message : "");
             if (m) return command({ a: "fav", i: parseInt(m[1], 10), p: 1 });
-            if (data && data.message === "keep") { keepUntil = new Date().getTime() + 5000; act("back"); return; }
+            if (data && data.message === "keep") {
+                // ☰: открываем список каналов из плеера (видео уходит в фон). MSX помнит, что страница
+                // открыта из плеера, и «Назад» с неё возвращает к каналу на весь экран — просто скрывает список.
+                keepUntil = new Date().getTime() + 5000;
+                if (lastList) act("content:request:interaction:" + lastList + "@" + SELF);
+                else act("back");
+                return;
+            }
             if (data && data.message === "bgexit") {
                 if (new Date().getTime() < keepUntil) keepUntil = 0; else act("player:eject");
                 return;
@@ -915,6 +923,7 @@
         };
         this.handleRequest = function (dataId, data, reply) {
             var parts = String(dataId).split("."), kind = parts[0];
+            if (kind === "list") lastList = dataId;
             // Свой фон у каждого экрана (у панелей MSX его не показывает).
             function callback(r) { if (r && !r.background) r.background = BG; reply(r); }
             function withPlaylist(build) {
