@@ -510,7 +510,8 @@
             m.push({ type: "separator" });
             m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });
             // DEV: проверка панели плеера на открытом тестовом видео
-            if (PL.channels.length) m.unshift({ icon: "bug-report", label: "DEV: тест панели", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: liveProps(PL.channels[0], 0) });
+            if (PL.channels.length) m.unshift({ icon: "bug-report", label: "DEV: тест панели", data: { type: "list", headline: "DEV", template: { type: "button", layout: "0,0,6,1" }, items: [
+                { title: "Тестовое видео с панелью канала 1", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: liveProps(PL.channels[0], 0) }] } });
         }
         m.push({ icon: "playlist-play", label: "Плейлисты", extensionLabel: esc(cur.name), data: req("pls") });
         m.push({ icon: "settings", label: "Настройки", data: req("settings") });
