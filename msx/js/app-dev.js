@@ -391,7 +391,7 @@
             "control:type": "extended",
             // «Назад» из плеера — остановить видео; кнопка ⏏ справа внизу — в список, канал играет фоном.
             "trigger:background": "interaction:commit:message:bgexit",
-            "button:eject:action": "[interaction:commit:message:keep|player:hide]",
+            "button:eject:icon": "eject", "button:eject:action": "[interaction:commit:message:keep|player:hide]",
             "info:headline": esc(ch.n),
             "info:text": nowNextText(ch),
             "label:extension": "{ico:msx-red:fiber-manual-record} Эфир",
@@ -496,7 +496,7 @@
                 headline: "IPTV Player", extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
                     { icon: "add", label: "Добавить плейлист", data: req("kbd.add") },
                     { icon: "help-outline", label: "О программе", data: req("about") },
-                    /*DEV*/{ icon: "bug-report", label: "DEV: тест", data: { type: "list", headline: "DEV", template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: { "control:type": "extended", "info:headline": "Тест", "trigger:background": "interaction:commit:message:bgexit", "button:eject:action": "[interaction:commit:message:keep|player:hide]" } }] } }/*DEV*/
+                    /*DEV*/{ icon: "bug-report", label: "DEV: тест", data: { type: "list", headline: "DEV", template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: { "control:type": "extended", "info:headline": "Тест", "trigger:background": "interaction:commit:message:bgexit", "button:eject:icon": "eject", "button:eject:action": "[interaction:commit:message:keep|player:hide]" } }] } }/*DEV*/
                 ]
             };
         }
@@ -600,7 +600,7 @@
             "control:type": "extended",
             // «Назад» из плеера — остановить видео; кнопка ⏏ справа внизу — в список, канал играет фоном.
             "trigger:background": "interaction:commit:message:bgexit",
-            "button:eject:action": "[interaction:commit:message:keep|player:hide]",
+            "button:eject:icon": "eject", "button:eject:action": "[interaction:commit:message:keep|player:hide]",
             "info:headline": esc(ch.n) + " — " + dayLabel(dayOf(p[0])).toLowerCase() + " " + hm(p[0]) + "–" + hm(p[0] + p[1]),
             "info:text": "{col:msx-white}" + esc(p[2]) + "{col}" + (p[3] ? "{br}" + esc(p[3]) : ""),
             "label:extension": "{ico:history} Архив",
