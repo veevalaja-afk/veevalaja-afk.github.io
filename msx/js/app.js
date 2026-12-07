@@ -26,8 +26,25 @@
      * Android-приставок HLS-потоки провайдеров не открывает. В настройках можно вернуть встроенный.
      */
     var HLS_PLUGIN = "http://msx.benzac.de/plugins/hls.html?url=";
-    function vid(url) {
-        return Store.get("player", "hls") === "hls" ? "video:plugin:" + HLS_PLUGIN + encodeURIComponent(url) : "video:" + url;
+    /** Внешний плеер (VLC и т. п.) запускается только на Android: там MSX умеет system:tvx:launch. */
+    var ANDROID = /Android/i.test(navigator.userAgent);
+    var PLAYERS = ANDROID ? ["hls", "native", "ext"] : ["hls", "native"];
+    var PLAYER_NAMES = { hls: "HLS.js", native: "встроенный", ext: "внешний (VLC)" };
+    function playerMode() {
+        var m = Store.get("player", "hls");
+        return PLAYERS.indexOf(m) < 0 ? "hls" : m;
+    }
+    function extLaunch(it, url) {
+        it.action = "system:tvx:launch";
+        it.data = { uri: url, type: "video/*" };
+        return it;
+    }
+    /** Записывает в пункт действие воспроизведения выбранным плеером. */
+    function setPlay(it, url) {
+        var m = playerMode();
+        if (m === "ext") return extLaunch(it, url);
+        it.action = m === "hls" ? "video:plugin:" + HLS_PLUGIN + encodeURIComponent(url) : "video:" + url;
+        return it;
     }
 
     /* ------------------------------ Хранилище ------------------------------ */
@@ -387,9 +404,9 @@
             image: logo || null,
             imageFiller: "fit",
             playerLabel: num + ". " + esc(ch.n),
-            action: vid(ch.u),
             properties: liveProps(ch, i)
         };
+        setPlay(it, ch.u);
         if (!logo) it.icon = "live-tv";
         if (nn.cur) it.progress = Math.max(0, Math.min(1, (t - nn.cur[0]) / nn.cur[1]));
         if (last) it.focus = true;
@@ -481,6 +498,7 @@
         Epg.loadFull(ch, function (list) {
             var items = [], from = midnight(off), to = midnight(off + 1), t = nowMin(), k, p, live, rec, focused = false;
             var fav = isFav(ch), fl = favs(), fpos = fl.indexOf(ch.u);
+            if (ANDROID && playerMode() !== "ext") items.push(extLaunch({ icon: "open-in-new", label: "Смотреть во внешнем плеере (VLC)" }, ch.u));
             items.push({ id: "fav", icon: fav ? "star" : "star-border", label: fav ? "Убрать из избранного" : "Добавить в избранное", action: "interaction:commit", data: { a: "fav", i: i } });
             if (fav && fpos > 0) items.push({ icon: "arrow-upward", label: "Избранное: выше (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: -1 } });
             if (fav && fpos < fl.length - 1) items.push({ icon: "arrow-downward", label: "Избранное: ниже (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: 1 } });
@@ -497,11 +515,11 @@
                         extensionIcon: live ? "msx-red:fiber-manual-record" : rec ? "history" : p[0] > t ? "schedule" : "blank"
                     };
                     if (live) {
-                        it.action = vid(ch.u);
+                        setPlay(it, ch.u);
                         it.playerLabel = esc(ch.n);
                         it.properties = liveProps(ch, i);
                     } else if (rec) {
-                        it.action = vid(archiveUrl(ch, p[0], p[1]));
+                        setPlay(it, archiveUrl(ch, p[0], p[1]));
                         it.playerLabel = esc(ch.n) + " — " + esc(p[2]);
                         it.properties = archiveProps(ch, i, p);
                     } else if (p[0] > t) {
@@ -573,7 +591,7 @@
             items: [
                 { icon: "folder", label: "Скрыть / показать категории", extensionLabel: hg ? "скрыто " + hg : "", action: "content:" + req("hidegroups") },
                 { icon: "visibility-off", label: "Скрытые каналы", extensionLabel: String(hc), action: "content:" + req("hiddench") },
-                { id: "player", icon: "smart-display", label: "Видеоплеер", extensionLabel: Store.get("player", "hls") === "hls" ? "HLS.js" : "встроенный", action: "interaction:commit", data: { a: "player" } },
+                { id: "player", icon: "smart-display", label: "Видеоплеер", extensionLabel: PLAYER_NAMES[playerMode()], action: "interaction:commit", data: { a: "player" } },
                 { icon: "refresh", label: "Обновить плейлист", action: "interaction:commit", data: { a: "plreload" } },
                 { icon: "event-note", label: "Обновить программу передач", action: "interaction:commit", data: { a: "epgreload" } },
                 { icon: "help-outline", label: "О программе", action: "content:" + req("about") }
@@ -781,10 +799,10 @@
                 });
                 break;
             case "player":
-                on = Store.get("player", "hls") !== "hls";
-                Store.set("player", on ? "hls" : "native");
-                act("update:content:player", { extensionLabel: on ? "HLS.js" : "встроенный" });
-                ok(on ? "Видеоплеер: HLS.js" : "Видеоплеер: встроенный");
+                on = PLAYERS[(PLAYERS.indexOf(playerMode()) + 1) % PLAYERS.length];
+                Store.set("player", on);
+                act("update:content:player", { extensionLabel: PLAYER_NAMES[on] });
+                ok("Видеоплеер: " + PLAYER_NAMES[on]);
                 break;
             case "epgreload":
                 Epg.index = null; Epg.now = null; Epg.full = {}; Epg.fullOrder = [];
