@@ -441,6 +441,7 @@
                 progressColor: C.bar, progressBackColor: C.barBack, progress: -1
             },
             underlay: { items: sideItems(focusIdx >= 0 ? focusIdx : ids[0]) },
+            ready: { action: "interaction:commit:message:lready" },
             items: items
         };
     }
@@ -917,6 +918,11 @@
                 else act("back");
                 return;
             }
+            if (data && data.message === "lready") {
+                /*DBG*/info("DBG lready bg=" + bgPending);/*DBG*/
+                if (bgPending && new Date().getTime() > keepUntil - 3000) { bgPending = false; act("player:show"); }
+                return;
+            }
             if (data && data.message === "bgexit") {
                 if (new Date().getTime() < keepUntil) keepUntil = 0; else { bgPending = false; act("player:eject"); }
                 return;
@@ -980,7 +986,7 @@
                         return callback(hiddenChannelsContent());
                     case "about":
                         return callback(aboutContent());
-                    /*DEV*/case "dev": return callback({ type: "list", headline: "DEV", cache: false, template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: liveProps({ n: "Тест", u: "test", g: 0 }, 0) }] });/*DEV*/
+                    /*DEV*/case "dev": return callback({ type: "list", headline: "DEV", cache: false, ready: { action: "interaction:commit:message:lready" }, template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: liveProps({ n: "Тест", u: "test", g: 0 }, 0) }] });/*DEV*/
                 }
             } catch (e) {
                 return callback(errorContent("Ошибка: " + e.message));
