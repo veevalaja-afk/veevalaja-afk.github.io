@@ -10,7 +10,24 @@ function IptvVideo() {
     var player = null, hls = null, url = "", engine = "", started = false, ended = false;
     var hasVideo = false, mediaRecovered = false, netRetries = 0, picTimer = null, nativeTried = false;
 
+    var codecInfo = "", statusTimer = null;
     function log(t) { TVXVideoPlugin.debug("IPTV video: " + t); }
+    /** Строка внизу экрана — только когда что-то пошло не так (видно и на фото с телевизора). */
+    function status(t) {
+        var el = document.getElementById("status");
+        if (!el) return;
+        el.innerHTML = "";
+        el.appendChild(document.createTextNode(t));
+        el.style.display = "block";
+        if (statusTimer) clearTimeout(statusTimer);
+        statusTimer = setTimeout(function () { el.style.display = "none"; }, 15000);
+    }
+    function mseInfo() {
+        var MS = window.MediaSource || window.WebKitMediaSource;
+        function s(t) { try { return MS && MS.isTypeSupported(t) ? "+" : "-"; } catch (e) { return "?"; } }
+        return "MSE hvc1" + s('video/mp4; codecs="hvc1.1.6.L120.90"') + " hev1" + s('video/mp4; codecs="hev1.1.6.L120.90"') +
+            " avc" + s('video/mp4; codecs="avc1.64001f"') + " ac3" + s('audio/mp4; codecs="ac-3"') + " ec3" + s('audio/mp4; codecs="ec-3"');
+    }
     function note(t) { if (typeof TVXVideoPlugin.warn === "function") TVXVideoPlugin.warn(t); else log(t); }
     function clearPic() { if (picTimer) { clearTimeout(picTimer); picTimer = null; } }
 
@@ -22,7 +39,11 @@ function IptvVideo() {
         clearPic();
         if (engine === "hls") picTimer = setTimeout(function () {
             picTimer = null;
-            if (player && engine === "hls" && hasVideo && !player.videoWidth) fallback("нет картинки (видеокодек)");
+            if (player && engine === "hls" && !player.videoWidth && !audioOnly()) fallback("нет картинки (видеокодек)");
+        }, 6000);
+        else if (engine === "native") picTimer = setTimeout(function () {
+            picTimer = null;
+            if (player && !player.videoWidth && !audioOnly()) status("Встроенный плеер: звук без картинки. " + codecInfo + " " + mseInfo());
         }, 6000);
     }
     function onPaused() { TVXVideoPlugin.stopLoading(); TVXVideoPlugin.setState(TVXVideoState.PAUSED); }
@@ -51,6 +72,13 @@ function IptvVideo() {
     }
     function onEnded() { if (!ended) { ended = true; TVXVideoPlugin.stopPlayback(); } }
 
+    /** Радио: в плейлисте варианта явно указан только аудиокодек. */
+    function audioOnly() {
+        var l = hls && hls.levels, i;
+        if (hasVideo || !l || !l.length) return false;
+        for (i = 0; i < l.length; i++) if (l[i].videoCodec || !l[i].audioCodec) return false;
+        return true;
+    }
     function destroyHls() {
         if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
     }
@@ -65,9 +93,11 @@ function IptvVideo() {
         clearPic();
         if (nativeTried) {
             TVXVideoPlugin.stopLoading();
+            status("Не воспроизводится: " + reason + ". " + codecInfo + " " + mseInfo());
             TVXVideoPlugin.error("Канал не воспроизводится: " + reason);
             return;
         }
+        status("HLS.js: " + reason + " -> встроенный плеер. " + codecInfo + " " + mseInfo());
         note("Встроенный плеер телевизора: " + reason);
         destroyHls();
         try { player.removeAttribute("src"); player.load(); } catch (e) {}
@@ -78,9 +108,16 @@ function IptvVideo() {
         engine = "hls";
         hls = new Hls({ enableWorker: true, lowLatencyMode: false, backBufferLength: 30 });
         hls.subtitleDisplay = false;
+        hls.on(Hls.Events.FRAG_PARSING_INIT_SEGMENT, function (ev, data) {
+            var t = data && data.tracks;
+            if (!t) return;
+            if (t.video || t.audiovideo) hasVideo = true;
+            codecInfo = "Поток: " + (t.video ? t.video.codec : t.audiovideo ? t.audiovideo.codec : "без видео") +
+                " / " + (t.audio ? t.audio.codec : "-") + ".";
+            log(codecInfo);
+        });
         hls.on(Hls.Events.BUFFER_CODECS, function (ev, data) {
-            if (data && data.video) hasVideo = true;
-            log("codecs " + (data && data.video ? data.video.codec : "-") + " / " + (data && data.audio ? data.audio.codec : "-"));
+            if (data && (data.video || data.audiovideo)) hasVideo = true;
         });
         hls.on(Hls.Events.ERROR, function (ev, data) {
             if (!hls || !data) return;

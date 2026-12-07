@@ -8,6 +8,8 @@
     <style>
         html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
         video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #000; }
+        #status { display: none; position: absolute; left: 4%; right: 4%; bottom: 4%; padding: 12px 18px;
+                  background: rgba(0,0,0,0.75); color: #fff; font: 22px/1.4 sans-serif; border-radius: 6px; }
     </style>
     <script type="text/javascript" src="//msx.benzac.de/js/tvx-plugin.min.js"></script>
     <script type="text/javascript" src="js/lib/hls-1.7.4.min.js"></script>
@@ -17,5 +19,6 @@
 </head>
 <body>
     <video id="player" playsinline="playsinline"></video>
+    <div id="status"></div>
 </body>
 </html>
