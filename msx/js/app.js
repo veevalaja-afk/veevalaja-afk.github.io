@@ -389,7 +389,6 @@
             "iptv:ch": String(i),
             "iptv:live": "1",
             "control:type": "extended",
-            "trigger:background": "player:eject", // выход из плеера — остановить видео, а не играть фоном
             "info:headline": esc(ch.n),
             "info:text": nowNextText(ch),
             "label:extension": "{ico:msx-red:fiber-manual-record} Эфир",
@@ -595,7 +594,6 @@
         var logo = Epg.logo(ch), r = {
             "iptv:ch": String(i),
             "control:type": "extended",
-            "trigger:background": "player:eject", // выход из плеера — остановить видео, а не играть фоном
             "info:headline": esc(ch.n) + " — " + dayLabel(dayOf(p[0])).toLowerCase() + " " + hm(p[0]) + "–" + hm(p[0] + p[1]),
             "info:text": "{col:msx-white}" + esc(p[2]) + "{col}" + (p[3] ? "{br}" + esc(p[3]) : ""),
             "label:extension": "{ico:history} Архив",

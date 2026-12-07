@@ -492,8 +492,7 @@
             return {
                 headline: "IPTV Player", extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
                     { icon: "add", label: "Добавить плейлист", data: req("kbd.add") },
-                    { icon: "help-outline", label: "О программе", data: req("about") },
-                    /*DEV*/{ icon: "bug-report", label: "DEV: тест", data: { type: "list", headline: "DEV", background: BG, template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: { "control:type": "extended", "info:headline": "Тест", "button:restart:display": "false" } }] } }/*DEV*/
+                    { icon: "help-outline", label: "О программе", data: req("about") }
                 ]
             };
         }
@@ -508,8 +507,7 @@
                 m.push({ icon: "folder", label: esc(PL.groups[i]), extensionLabel: String(cnt[i]), data: req("list.g" + i) });
             }
             m.push({ type: "separator" });
-            m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });
-            /*DEV*/if (PL.channels.length) m.unshift({ icon: "bug-report", label: "DEV: тест", data: { type: "list", headline: "DEV", template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: liveProps(PL.channels[0], 0) }] } });/*DEV*/        }
+            m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });        }
         m.push({ icon: "playlist-play", label: "Плейлисты", extensionLabel: esc(cur.name), data: req("pls") });
         m.push({ icon: "settings", label: "Настройки", data: req("settings") });
         if (!PL) m.unshift({ icon: "error", label: "Плейлист не загружен", data: errorContent(loadError || "нет связи") });
