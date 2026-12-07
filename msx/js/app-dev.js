@@ -389,7 +389,6 @@
             "iptv:ch": String(i),
             "iptv:live": "1",
             "control:type": "extended",
-            "trigger:background": "player:eject", // выход из плеера — остановить видео, а не играть фоном
             "info:headline": esc(ch.n),
             "info:text": nowNextText(ch),
             "label:extension": "{ico:msx-red:fiber-manual-record} Эфир",
@@ -508,7 +507,8 @@
                 m.push({ icon: "folder", label: esc(PL.groups[i]), extensionLabel: String(cnt[i]), data: req("list.g" + i) });
             }
             m.push({ type: "separator" });
-            m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });        }
+            m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });
+            /*DEV*/if (PL.channels.length) m.unshift({ icon: "bug-report", label: "DEV: тест", data: { type: "list", headline: "DEV", template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: liveProps(PL.channels[0], 0) }] } });/*DEV*/        }
         m.push({ icon: "playlist-play", label: "Плейлисты", extensionLabel: esc(cur.name), data: req("pls") });
         m.push({ icon: "settings", label: "Настройки", data: req("settings") });
         if (!PL) m.unshift({ icon: "error", label: "Плейлист не загружен", data: errorContent(loadError || "нет связи") });
@@ -595,7 +595,6 @@
         var logo = Epg.logo(ch), r = {
             "iptv:ch": String(i),
             "control:type": "extended",
-            "trigger:background": "player:eject", // выход из плеера — остановить видео, а не играть фоном
             "info:headline": esc(ch.n) + " — " + dayLabel(dayOf(p[0])).toLowerCase() + " " + hm(p[0]) + "–" + hm(p[0] + p[1]),
             "info:text": "{col:msx-white}" + esc(p[2]) + "{col}" + (p[3] ? "{br}" + esc(p[3]) : ""),
             "label:extension": "{ico:history} Архив",
