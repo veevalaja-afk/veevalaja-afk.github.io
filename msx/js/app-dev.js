@@ -452,7 +452,7 @@
         if (nn.next) s.push("{br}{br}{col:msx-white}Далее " + hm(nn.next[0]) + "{col}{br}" + esc(nn.next[2]));
         if (!nn.cur && !nn.next) s.push("{br}{br}Нет программы передач");
         if (ch.a > 0) s.push("{br}{br}{ico:history} Архив " + ch.a + " дн. — кнопка программы в плеере");
-        act("update:content:side", { headline: esc(ch.n), text: s.join(""), image: logo || null });
+        act("update:content:underlay:side", { // элементы подложки MSX адресует с приставкой «underlay:» headline: esc(ch.n), text: s.join(""), image: logo || null });
     }
 
     /* ----------------------------- Экраны --------------------------------- */
