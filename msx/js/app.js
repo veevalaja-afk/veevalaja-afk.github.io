@@ -393,7 +393,7 @@
         return {
             type: "list", headline: title, extension: CLOCK, compress: true, cache: false,
             template: {
-                type: "separate", layout: "0,0,8,1", color: "msx-glass", imageWidth: 1.4, imageFiller: "fit",
+                layout: "0,0,8,1", color: "msx-glass", imageWidth: 1.4, imageFiller: "fit",
                 progressColor: "msx-white", progress: -1
             },
             items: items
@@ -647,16 +647,16 @@
             items.push({ id: id, type: "button", layout: x + "," + (y + 1) + ",1,1", label: c, action: "interaction:commit", data: { k: c, f: id } });
         }
         function key(id, layout, icon, label, k) {
-            items.push({ id: id, type: "button", layout: layout, icon: icon, label: label, action: "interaction:commit", data: { k: k, f: id } });
+            items.push({ id: id, type: "button", layout: layout, icon: icon || null, label: label || null, action: "interaction:commit", data: { k: k, f: id } });
         }
         key("kshift", "0,5,1,1", KB.shift ? "keyboard-capslock" : "keyboard-arrow-up", "", "shift");
-        key("klang", "1,5,2,1", "language", KB.lang === "en" ? "АБВ" : "ABC", "lang");
+        key("klang", "1,5,2,1", "", KB.lang === "en" ? "РУС" : "ENG", "lang");
         if (urlMode) key("khttp", "3,5,2,1", "", "http://", "http");
         else key("kdot", "3,5,2,1", "", ".  ( )", "dot");
         key("kspace", "5,5,3,1", "space-bar", "", " ");
         key("kback", "8,5,1,1", "backspace", "", "bs");
         key("kclear", "9,5,1,1", "clear", "", "clr");
-        key("kok", "10,5,2,1", "done", KB.mode === "search" ? "Найти" : "Готово", "ok");
+        key("kok", "10,5,2,1", "", KB.mode === "search" ? "Найти" : "Готово", "ok");
         for (y = 0; y < items.length; y++) if (items[y].id === KB.focus) items[y].focus = true;
         return { type: "pages", headline: kbTitle(), extension: CLOCK, cache: false, reuse: false, restore: false, pages: [{ items: items }] };
     }
