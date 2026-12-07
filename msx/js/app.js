@@ -20,7 +20,15 @@
     function warn(t) { TVXInteractionPlugin.warn(t); }
     function ok(t) { TVXInteractionPlugin.success(t); }
     /** Фигурные скобки в MSX — служебные: убираем их из названий. */
-    function esc(s) { return String(s == null ? "" : s).replace(/[{}]/g, ""); }
+    function esc(s) { return String(s == null ? "" : s).replace(/[{}]/g, "").replace(/\|/g, "/"); }
+    /**
+     * Действие воспроизведения. По умолчанию — плагин hls.js от MSX: встроенный плеер
+     * Android-приставок HLS-потоки провайдеров не открывает. В настройках можно вернуть встроенный.
+     */
+    var HLS_PLUGIN = "http://msx.benzac.de/plugins/hls.html?url=";
+    function vid(url) {
+        return Store.get("player", "hls") === "hls" ? "video:plugin:" + HLS_PLUGIN + encodeURIComponent(url) : "video:" + url;
+    }
 
     /* ------------------------------ Хранилище ------------------------------ */
     var Store = {
@@ -378,7 +386,7 @@
             image: logo || null,
             imageFiller: "fit",
             playerLabel: num + ". " + esc(ch.n),
-            action: "video:" + ch.u,
+            action: vid(ch.u),
             properties: liveProps(ch, i)
         };
         if (!logo) it.icon = "live-tv";
@@ -391,9 +399,9 @@
         for (i = 0; i < ids.length; i++) items.push(channelItem(ids[i], i + 1, PL.channels[ids[i]].u === last));
         if (!items.length) items.push({ type: "button", icon: "info", title: emptyText || "Каналов нет", action: "back" });
         return {
-            type: "list", headline: title, extension: CLOCK, compress: true, cache: false,
+            type: "list", headline: title, extension: CLOCK, cache: false,
             template: {
-                layout: "0,0,8,1", color: "msx-glass", imageWidth: 1.4, imageFiller: "fit",
+                layout: "0,0,6,1", color: "msx-glass", imageWidth: 1.2, imageFiller: "fit",
                 progressColor: "msx-white", progress: -1
             },
             items: items
@@ -488,11 +496,11 @@
                         extensionIcon: live ? "msx-red:fiber-manual-record" : rec ? "history" : p[0] > t ? "schedule" : "blank"
                     };
                     if (live) {
-                        it.action = "video:" + ch.u;
+                        it.action = vid(ch.u);
                         it.playerLabel = esc(ch.n);
                         it.properties = liveProps(ch, i);
                     } else if (rec) {
-                        it.action = "video:" + archiveUrl(ch, p[0], p[1]);
+                        it.action = vid(archiveUrl(ch, p[0], p[1]));
                         it.playerLabel = esc(ch.n) + " — " + esc(p[2]);
                         it.properties = archiveProps(ch, i, p);
                     } else if (p[0] > t) {
@@ -563,6 +571,7 @@
             items: [
                 { icon: "folder", label: "Скрыть / показать категории", extensionLabel: hg ? "скрыто " + hg : "", action: "content:" + req("hidegroups") },
                 { icon: "visibility-off", label: "Скрытые каналы", extensionLabel: String(hc), action: "content:" + req("hiddench") },
+                { id: "player", icon: "smart-display", label: "Видеоплеер", extensionLabel: Store.get("player", "hls") === "hls" ? "HLS.js" : "встроенный", action: "interaction:commit", data: { a: "player" } },
                 { icon: "refresh", label: "Обновить плейлист", action: "interaction:commit", data: { a: "plreload" } },
                 { icon: "event-note", label: "Обновить программу передач", action: "interaction:commit", data: { a: "epgreload" } },
                 { icon: "help-outline", label: "О программе", action: "content:" + req("about") }
@@ -768,6 +777,12 @@
                     if (err) warn("Не удалось обновить: " + err);
                     else { ok("Плейлист обновлён: " + PL.channels.length + " каналов"); act("reload:menu"); }
                 });
+                break;
+            case "player":
+                on = Store.get("player", "hls") !== "hls";
+                Store.set("player", on ? "hls" : "native");
+                act("update:content:player", { extensionLabel: on ? "HLS.js" : "встроенный" });
+                ok(on ? "Видеоплеер: HLS.js" : "Видеоплеер: встроенный");
                 break;
             case "epgreload":
                 Epg.index = null; Epg.now = null; Epg.full = {}; Epg.fullOrder = [];
