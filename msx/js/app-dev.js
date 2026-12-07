@@ -45,11 +45,17 @@
         it.data = { uri: url, type: "video/*", component: { "package": "org.videolan.vlc", "class": "org.videolan.vlc.gui.video.VideoPlayerActivity" } };
         return it;
     }
+    /** Часы поверх видео (рисует наш видеоплагин, т.е. только с плеером HLS.js). */
+    var CLOCK_POS = ["tl", "tr", "bl", "br"];
+    var CLOCK_NAMES = { tl: "слева вверху", tr: "справа вверху", bl: "слева внизу", br: "справа внизу" };
+    function clockOn() { return Store.get("clock", false) === true; }
+    function clockPos() { var p = Store.get("clockpos", "tr"); return CLOCK_POS.indexOf(p) < 0 ? "tr" : p; }
+    function clockParam() { return clockOn() ? "&clk=" + clockPos() : ""; }
     /** Записывает в пункт действие воспроизведения выбранным плеером. */
     function setPlay(it, url, ch) {
         var m = playerMode();
         if (m === "ext" || (ch && isExt(ch))) return extLaunch(it, url);
-        it.action = m === "hls" ? "video:plugin:" + HLS_PLUGIN + encodeURIComponent(url) : "video:" + url;
+        it.action = m === "hls" ? "video:plugin:" + HLS_PLUGIN + encodeURIComponent(url) + clockParam() : "video:" + url;
         return it;
     }
 
@@ -647,6 +653,8 @@
             items: [
                 { icon: "folder", label: "Скрыть / показать категории", extensionLabel: hg ? "скрыто " + hg : "", action: "content:" + req("hidegroups") },
                 { icon: "visibility-off", label: "Скрытые каналы", extensionLabel: String(hc), action: "content:" + req("hiddench") },
+                { id: "clock", icon: "schedule", label: "Часы на экране плеера", extensionLabel: clockOn() ? "вкл" : "выкл", action: "interaction:commit", data: { a: "clock" } },
+                { id: "clockpos", icon: "open-with", label: "Где показывать часы", extensionLabel: CLOCK_NAMES[clockPos()], action: "interaction:commit", data: { a: "clockpos" } },
                 { id: "player", icon: "smart-display", label: "Видеоплеер", extensionLabel: PLAYER_NAMES[playerMode()], action: "interaction:commit", data: { a: "player" } },
                 { icon: "refresh", label: "Обновить плейлист", action: "interaction:commit", data: { a: "plreload" } },
                 { icon: "event-note", label: "Обновить программу передач", action: "interaction:commit", data: { a: "epgreload" } },
@@ -872,6 +880,18 @@
                 Store.set("player", on);
                 act("update:content:player", { extensionLabel: PLAYER_NAMES[on] });
                 ok("Видеоплеер: " + PLAYER_NAMES[on]);
+                break;
+            case "clock":
+                on = !clockOn();
+                Store.set("clock", on);
+                act("update:content:clock", { extensionLabel: on ? "вкл" : "выкл" });
+                ok(on ? "Часы включены" + (playerMode() === "hls" ? "" : " (видны с плеером HLS.js)") : "Часы выключены");
+                break;
+            case "clockpos":
+                on = CLOCK_POS[(CLOCK_POS.indexOf(clockPos()) + 1) % CLOCK_POS.length];
+                Store.set("clockpos", on);
+                act("update:content:clockpos", { extensionLabel: CLOCK_NAMES[on] });
+                ok("Часы: " + CLOCK_NAMES[on]);
                 break;
             case "epgreload":
                 Epg.index = null; Epg.now = null; Epg.full = {}; Epg.fullOrder = [];

@@ -220,7 +220,23 @@ function IptvVideo() {
     };
 }
 
+/** Системное время поверх видео: ?clk=tl|tr|bl|br (нет параметра — часы выключены). */
+function startClock() {
+    var m = /[?&]clk=(tl|tr|bl|br)(&|$)/.exec(window.location.search), el = document.getElementById("clock");
+    if (!m || !el) return;
+    el.className = m[1];
+    el.style.display = "block";
+    function two(n) { return (n < 10 ? "0" : "") + n; }
+    function tick() {
+        var d = new Date();
+        el.innerHTML = two(d.getHours()) + ":" + two(d.getMinutes());
+        setTimeout(tick, 1000 * (60 - d.getSeconds()) + 50);
+    }
+    tick();
+}
+
 TVXPluginTools.onReady(function () {
+    startClock();
     TVXVideoPlugin.setupPlayer(new IptvVideo());
     TVXVideoPlugin.init();
 });

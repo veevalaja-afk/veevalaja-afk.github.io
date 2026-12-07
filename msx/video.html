@@ -11,6 +11,12 @@
         #status { display: none; position: absolute; left: 4%; right: 4%; bottom: 4%; padding: 12px 18px;
                   background: rgba(0,0,0,0.75); color: #fff; font-family: sans-serif; font-size: 2vw; line-height: 1.4;
                   border-radius: 0.5vw; }
+        /* Часы как в Android-плеере: 15sp жирным, белые на чёрном, отступ 24/20dp (1080p, xhdpi: 1dp = 2px) */
+        #clock { display: none; position: absolute; z-index: 5; padding: 0.37vh 0.73vw; background: #000; color: #fff;
+                 font-family: sans-serif; font-weight: bold; font-size: 2.78vh; line-height: 1.25; border-radius: 0.56vh;
+                 font-variant-numeric: tabular-nums; }
+        #clock.tl { left: 2.5vw; top: 3.7vh; }  #clock.tr { right: 2.5vw; top: 3.7vh; }
+        #clock.bl { left: 2.5vw; bottom: 3.7vh; } #clock.br { right: 2.5vw; bottom: 3.7vh; }
     </style>
     <script type="text/javascript" src="//msx.benzac.de/js/tvx-plugin.min.js"></script>
     <script type="text/javascript" src="js/lib/hls-1.7.4.min.js"></script>
@@ -21,5 +27,6 @@
 <body>
     <video id="player" playsinline="playsinline"></video>
     <div id="status"></div>
+    <div id="clock"></div>
 </body>
 </html>
