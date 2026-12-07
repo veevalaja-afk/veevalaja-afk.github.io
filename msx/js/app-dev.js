@@ -391,7 +391,7 @@
             "control:type": "extended",
             // «Назад» из плеера — остановить видео; кнопка ⏏ справа внизу — в список, канал играет фоном.
             "trigger:background": "interaction:commit:message:bgexit",
-            "button:eject:icon": "keyboard-arrow-up", "button:eject:action": "interaction:commit:message:keep",
+            "button:speed:display": "true", "button:speed:icon": "list", "button:speed:action": "interaction:commit:message:keep",
             "info:headline": esc(ch.n),
             "info:text": nowNextText(ch),
             "label:extension": "{ico:msx-red:fiber-manual-record} Эфир",
@@ -600,7 +600,7 @@
             "control:type": "extended",
             // «Назад» из плеера — остановить видео; кнопка ⏏ справа внизу — в список, канал играет фоном.
             "trigger:background": "interaction:commit:message:bgexit",
-            "button:eject:icon": "keyboard-arrow-up", "button:eject:action": "interaction:commit:message:keep",
+            "button:speed:display": "true", "button:speed:icon": "list", "button:speed:action": "interaction:commit:message:keep",
             "info:headline": esc(ch.n) + " — " + dayLabel(dayOf(p[0])).toLowerCase() + " " + hm(p[0]) + "–" + hm(p[0] + p[1]),
             "info:text": "{col:msx-white}" + esc(p[2]) + "{col}" + (p[3] ? "{br}" + esc(p[3]) : ""),
             "label:extension": "{ico:history} Архив",
@@ -884,7 +884,6 @@
     function onVideoLoad(infoData) {
         var i = TVXPropertyTools.getNum(infoData, "iptv:ch", -1), ch;
         // Кнопка ⏏ справа внизу: вместо остановки — назад к списку, канал играет фоном.
-        if (i >= 0) act("player:button:eject:setup", { icon: "keyboard-arrow-up", action: "interaction:commit:message:keep" });
         if (!PL || i < 0 || !PL.channels[i]) return;
         ch = PL.channels[i];
         Store.set(per("last"), ch.u);
