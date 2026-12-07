@@ -811,11 +811,11 @@
             }
             try {
                 switch (kind) {
-                    case "start": // запуск из плитки: сразу меню (ссылки reference старые MSX не раскрывают)
                     case "init":
                         // Старые плитки «content:request:interaction:init@…/test.html» — открываем плеер.
                         act("menu:" + req("start"));
                         return callback({ type: "list", headline: "IPTV Player", items: [] });
+                    case "start": // запуск из плитки: сразу меню (ссылки reference старые MSX не раскрывают)
                     case "menu":
                         return withPlaylist(menu);
                     case "list":
