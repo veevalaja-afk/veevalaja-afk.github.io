@@ -1,0 +1,861 @@
+/******************************************************************************
+ * IPTV Player для Media Station X
+ * Плагин взаимодействия (interaction plugin): строит меню, списки каналов,
+ * программу передач и клавиатуру; MSX их показывает и проигрывает видео.
+ * Только ES5 — так работает на старых браузерах телевизоров.
+ ******************************************************************************/
+(function () {
+    "use strict";
+
+    var VERSION = "1.0.0";
+    var BASE = window.location.href.replace(/[?#].*$/, "").replace(/[^\/]*$/, "");
+    var SELF = BASE + "plugin.html";
+    var EPG = BASE.replace(/msx\/$/, "") + "epg/";
+    var CLOCK = "{ico:access-time} {now:time:hh:mm}";
+    var DAY = 1440; // минут в сутках
+
+    function req(id) { return "request:interaction:" + id + "@" + SELF; }
+    function act(action, data) { TVXInteractionPlugin.executeAction(action, data); }
+    function info(t) { TVXInteractionPlugin.info(t); }
+    function warn(t) { TVXInteractionPlugin.warn(t); }
+    function ok(t) { TVXInteractionPlugin.success(t); }
+    /** Фигурные скобки в MSX — служебные: убираем их из названий. */
+    function esc(s) { return String(s == null ? "" : s).replace(/[{}]/g, ""); }
+
+    /* ------------------------------ Хранилище ------------------------------ */
+    var Store = {
+        get: function (k, def) {
+            try { var v = localStorage.getItem("iptv." + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; }
+        },
+        set: function (k, v) {
+            try { localStorage.setItem("iptv." + k, JSON.stringify(v)); return true; } catch (e) { return false; }
+        },
+        del: function (k) { try { localStorage.removeItem("iptv." + k); } catch (e) { } }
+    };
+
+    function playlists() { return Store.get("playlists", []); }
+    function savePlaylists(list) { Store.set("playlists", list); }
+    function currentId() {
+        var list = playlists(), id = Store.get("cur", null), i;
+        for (i = 0; i < list.length; i++) if (list[i].id === id) return id;
+        return list.length ? list[0].id : null;
+    }
+    function playlistById(id) {
+        var list = playlists(), i;
+        for (i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+        return null;
+    }
+    function per(key) { return key + "." + currentId(); }
+
+    /* -------------------------------- Сеть -------------------------------- */
+    function http(url, timeout, cb) {
+        var done = false, x;
+        function fin(err, text) { if (!done) { done = true; cb(err, text); } }
+        try {
+            x = new XMLHttpRequest();
+            x.open("GET", url, true);
+            x.timeout = timeout;
+            x.onreadystatechange = function () {
+                if (x.readyState === 4) {
+                    if (x.status >= 200 && x.status < 300) fin(null, x.responseText);
+                    else fin(x.status ? "ошибка сервера " + x.status : "нет связи с сервером");
+                }
+            };
+            x.ontimeout = function () { fin("сервер не отвечает"); };
+            x.send();
+        } catch (e) { fin(e.message); }
+    }
+    function httpJson(url, timeout, cb) {
+        http(url, timeout, function (err, text) {
+            if (err) return cb(err);
+            var d;
+            try { d = JSON.parse(text); } catch (e) { return cb("неверные данные"); }
+            cb(null, d);
+        });
+    }
+
+    /* ---------------------------- Разбор M3U ------------------------------ */
+    var ATTR = /([A-Za-z0-9_-]+)\s*=\s*"([^"]*)"/g;
+    function attrs(s) {
+        var m, r = {};
+        ATTR.lastIndex = 0;
+        while ((m = ATTR.exec(s)) !== null) r[m[1].toLowerCase()] = m[2].replace(/^\s+|\s+$/g, "");
+        return r;
+    }
+    function titleComma(line) {
+        var q = false, i, c;
+        for (i = 0; i < line.length; i++) {
+            c = line.charAt(i);
+            if (c === '"') q = !q; else if (c === "," && !q) return i;
+        }
+        return -1;
+    }
+    function parseM3u(text) {
+        var lines = text.replace(/^﻿/, "").split(/\r?\n/), out = [], groups = [], seen = {};
+        var head = {}, a = {}, title = null, grp = null, i, line, c, url, name, g, days, v;
+        function attr(k) { var x = a[k] != null && a[k] !== "" ? a[k] : head[k]; return x != null && x !== "" ? x : null; }
+        for (i = 0; i < lines.length; i++) {
+            line = lines[i].replace(/^\s+|\s+$/g, "");
+            if (!line) continue;
+            if (/^#EXTM3U/i.test(line)) { head = attrs(line); continue; }
+            if (/^#EXTINF/i.test(line)) {
+                c = titleComma(line);
+                a = attrs(c >= 0 ? line.substring(0, c) : line);
+                title = c >= 0 ? line.substring(c + 1).replace(/^\s+|\s+$/g, "") : "";
+                continue;
+            }
+            if (/^#EXTGRP:/i.test(line)) { grp = line.substring(8).replace(/^\s+|\s+$/g, "") || null; continue; }
+            if (line.charAt(0) === "#") continue;
+            url = line.split("|")[0].replace(/^\s+|\s+$/g, "");
+            if (url) {
+                name = title || a["tvg-name"] || url.replace(/^.*\//, "");
+                g = a["group-title"] || grp || "Без группы";
+                v = attr("catchup-days") || attr("tvg-rec") || attr("timeshift");
+                days = v ? Math.max(0, Math.min(60, parseInt(v, 10) || 0)) : (attr("catchup") || attr("catchup-source") ? 7 : 0);
+                if (!seen.hasOwnProperty(g)) { seen[g] = groups.length; groups.push(g); }
+                out.push({
+                    n: name, u: url, g: seen[g], l: a["tvg-logo"] || null, t: a["tvg-id"] || null,
+                    a: days, ct: (attr("catchup") || "").toLowerCase() || null, cs: attr("catchup-source")
+                });
+            }
+            a = {}; title = null; grp = null;
+        }
+        return { channels: out, groups: groups };
+    }
+
+    /* ----------------------- Плейлист (загрузка, кэш) ---------------------- */
+    var PL = null; // { id, channels, groups }
+    var refreshed = {};
+
+    function setPlaylist(id, text) {
+        var p = parseM3u(text);
+        p.id = id;
+        PL = p;
+        Epg.bind();
+        return p;
+    }
+    function loadPlaylist(force, cb) {
+        var id = currentId(), meta = playlistById(id), cached;
+        if (!meta) { PL = null; return cb(null); }
+        if (PL && PL.id === id && !force) return cb(null);
+        cached = force ? null : Store.get("raw." + id, null);
+        if (cached) {
+            setPlaylist(id, cached);
+            cb(null);
+            if (!refreshed[id]) { refreshed[id] = true; download(meta, true); }
+            return;
+        }
+        download(meta, false, cb);
+    }
+    /** Свежая копия плейлиста. В фоне — без сообщений, сохраняется к следующему запуску. */
+    function download(meta, background, cb) {
+        http(meta.url, 40000, function (err, text) {
+            if (err || !/#EXTINF/i.test(text || "")) {
+                if (!background) cb(err || "это не плейлист M3U");
+                return;
+            }
+            if (!Store.set("raw." + meta.id, text)) Store.del("raw." + meta.id);
+            if (!background) { setPlaylist(meta.id, text); cb(null); }
+        });
+    }
+
+    /* ------------------------- Избранное и скрытое ------------------------- */
+    function favs() { return Store.get(per("fav"), []); }
+    function isFav(ch) { return favs().indexOf(ch.u) >= 0; }
+    function hiddenGroups() { return Store.get(per("hg"), []); }
+    function hiddenChannels() { return Store.get(per("hc"), []); }
+    function groupHidden(gi) { return hiddenGroups().indexOf(PL.groups[gi]) >= 0; }
+    function visible() {
+        var hg = hiddenGroups(), hc = hiddenChannels(), r = [], i, ch;
+        for (i = 0; i < PL.channels.length; i++) {
+            ch = PL.channels[i];
+            if (hg.indexOf(PL.groups[ch.g]) < 0 && hc.indexOf(ch.u) < 0) r.push(i);
+        }
+        return r;
+    }
+    function indexByUrl(u) {
+        for (var i = 0; i < PL.channels.length; i++) if (PL.channels[i].u === u) return i;
+        return -1;
+    }
+    function toggleList(key, value) {
+        var l = Store.get(per(key), []), p = l.indexOf(value);
+        if (p >= 0) l.splice(p, 1); else l.push(value);
+        Store.set(per(key), l);
+        return p < 0;
+    }
+
+    /* ---------------------- Программа передач (EPG) ----------------------- */
+    var QUALITY = { fhd: 1, uhd: 1, hd: 1, sd: 1, "4k": 1, "8k": 1, hevc: 1, h265: 1, orig: 1, original: 1 };
+    var JUNK = /[\s!-*,-\/:-@\[-`{-~ -¿ -⁯←-⯿　-〿]+/;
+    /** «Первый канал FHD» → «первыйканал». Должно совпадать с norm() в tools/epg.py. */
+    function norm(name) {
+        var s = String(name || "").toLowerCase().replace(/ё/g, "е"), parts, r = "", i, p;
+        s = s.replace(/\((\+\d{1,2})\)/g, "$1").replace(/\([^)]*\)|\[[^\]]*\]/g, " ");
+        parts = s.split(JUNK);
+        for (i = 0; i < parts.length; i++) {
+            p = parts[i];
+            if (p && !QUALITY[p] && !/^\d+fps$/.test(p)) r += p;
+        }
+        return r;
+    }
+
+    var Epg = {
+        index: null, now: null, nowAt: 0, full: {}, fullOrder: [], loading: false, waiters: [],
+        /** Загрузка индекса и «сейчас/далее» (раз в 2 часа). */
+        ensure: function (cb) {
+            var self = this, age = new Date().getTime() - this.nowAt;
+            if (this.index && this.now && age < 2 * 3600000) return cb();
+            this.waiters.push(cb);
+            if (this.loading) return;
+            this.loading = true;
+            function done() {
+                var w = self.waiters; self.waiters = []; self.loading = false;
+                self.bind();
+                for (var i = 0; i < w.length; i++) w[i]();
+            }
+            function loadNow() {
+                httpJson(EPG + "now.json", 30000, function (err, d) {
+                    if (!err && d && d.d) { self.now = d.d; self.nowAt = new Date().getTime(); }
+                    done();
+                });
+            }
+            if (this.index) loadNow();
+            else httpJson(EPG + "index.json", 30000, function (err, d) {
+                if (!err && d && d.n) self.index = d;
+                loadNow();
+            });
+        },
+        /** Сопоставление каналов плейлиста с программой: tvg-id, название, «Канал +2». */
+        bind: function () {
+            var ix = this.index, i, ch, k, m;
+            if (!ix || !PL || PL.bound === ix) return;
+            for (i = 0; i < PL.channels.length; i++) {
+                ch = PL.channels[i];
+                ch.e = null; ch.sh = 0;
+                if (ch.t && ix.i[ch.t.toLowerCase()]) { ch.e = ix.i[ch.t.toLowerCase()]; continue; }
+                k = norm(ch.n);
+                if (ix.n[k]) { ch.e = ix.n[k]; continue; }
+                m = /^(.+?)\+(\d{1,2})$/.exec(k);
+                if (m && ix.n[m[1]]) { ch.e = ix.n[m[1]]; ch.sh = parseInt(m[2], 10) * 60; }
+            }
+            PL.bound = ix;
+        },
+        logo: function (ch) {
+            if (ch.l) return ch.l;
+            var ix = this.index;
+            return ch.e && ix && ix.ic[ch.e] ? ix.ip + ix.ic[ch.e] : null;
+        },
+        /** Передачи «сейчас/далее» из короткого файла: [начало, длительность, название]. */
+        brief: function (ch) {
+            var l = ch.e && this.now ? this.now[ch.e] : null;
+            return l ? shift(l, ch.sh) : null;
+        },
+        /** Полная программа канала (с описаниями) — по запросу. */
+        loadFull: function (ch, cb) {
+            var self = this, id = ch.e;
+            if (!id) return cb(null);
+            if (this.full[id]) return cb(shift(this.full[id], ch.sh));
+            httpJson(EPG + "c/" + encodeURIComponent(id) + ".json", 30000, function (err, d) {
+                if (err || !d) return cb(null);
+                self.full[id] = d;
+                self.fullOrder.push(id);
+                if (self.fullOrder.length > 12) delete self.full[self.fullOrder.shift()];
+                cb(shift(d, ch.sh));
+            });
+        }
+    };
+    function shift(list, sh) {
+        if (!sh) return list;
+        var r = [], i;
+        for (i = 0; i < list.length; i++) r.push([list[i][0] + sh].concat(list[i].slice(1)));
+        return r;
+    }
+    function nowMin() { return Math.floor(new Date().getTime() / 60000); }
+    /** Индекс передачи, идущей в момент t (список отсортирован). */
+    function progAt(list, t) {
+        var lo = 0, hi = list.length - 1, mid, p;
+        while (lo <= hi) {
+            mid = (lo + hi) >> 1; p = list[mid];
+            if (t < p[0]) hi = mid - 1; else if (t >= p[0] + p[1]) lo = mid + 1; else return mid;
+        }
+        return -1;
+    }
+
+    /* ------------------------------- Время -------------------------------- */
+    var WD = ["Вс", "Пн", "Вт", "Ср", "Чт", "Пт", "Сб"];
+    var MON = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
+    function two(n) { return n < 10 ? "0" + n : "" + n; }
+    function hm(min) { var d = new Date(min * 60000); return two(d.getHours()) + ":" + two(d.getMinutes()); }
+    function dur(min) { return min >= 60 ? Math.floor(min / 60) + " ч " + (min % 60 ? (min % 60) + " мин" : "") : min + " мин"; }
+    /** Полночь (в минутах) дня со сдвигом off от сегодняшнего. */
+    function midnight(off) {
+        var d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + off);
+        return Math.floor(d.getTime() / 60000);
+    }
+    function dayLabel(off) {
+        if (off === 0) return "Сегодня";
+        if (off === -1) return "Вчера";
+        if (off === 1) return "Завтра";
+        var d = new Date(midnight(off) * 60000);
+        return WD[d.getDay()] + ", " + d.getDate() + " " + MON[d.getMonth()];
+    }
+
+    /* ------------------------------- Архив -------------------------------- */
+    /** Самый ранний момент в архиве: провайдер хранит календарные дни (сегодня + N−1 дней). */
+    function oldest(ch) { return ch.a > 0 ? Math.max(midnight(-(ch.a - 1)), nowMin() - ch.a * DAY) + 1 : nowMin(); }
+    function hasRecord(ch, p) { var n = nowMin(); return ch.a > 0 && p[0] < n - 1 && p[0] >= oldest(ch) - 1; }
+    function archiveUrl(ch, startMin, durMin) {
+        var start = startMin * 60, now = Math.floor(new Date().getTime() / 1000), d = Math.max(60, durMin * 60), u = ch.u;
+        if (ch.cs) {
+            var f = fill(ch.cs, start, now, d);
+            return ch.ct === "append" || (f.indexOf("http") !== 0 && f.charAt(0) !== "/") ? u + f : f;
+        }
+        if (/^(flussonic|flussonic-hls|fs|flussonic-ts)$/.test(ch.ct || "")) return flussonic(u, start, d);
+        return u + (u.indexOf("?") >= 0 ? "&" : "?") + "utc=" + start + "&lutc=" + now;
+    }
+    function flussonic(url, start, d) {
+        var q = url.indexOf("?") >= 0 ? url.substring(url.indexOf("?")) : "", path = url.replace(/\?.*$/, "");
+        var base = path.replace(/\/[^\/]*$/, ""), file = path.replace(/^.*\//, ""), nf, name;
+        if (/\.m3u8$/.test(file)) {
+            name = file.replace(/\.m3u8$/, "");
+            nf = (/^(index|mono|video)$/.test(name) ? name : "index") + "-" + start + "-" + d + ".m3u8";
+        } else if (/\.ts$/.test(file)) nf = "timeshift_abs-" + start + ".ts";
+        else nf = file + "/index-" + start + "-" + d + ".m3u8";
+        return base + "/" + nf + q;
+    }
+    function fill(t, start, now, d) {
+        var c = new Date(start * 1000), map = {
+            "${start}": start, "${end}": start + d, "${timestamp}": now, "${offset}": now - start, "${duration}": d,
+            "{utc}": start, "{start}": start, "{utcend}": start + d, "{end}": start + d, "{lutc}": now, "{now}": now,
+            "{timestamp}": now, "{duration}": d, "{offset}": now - start, "{Y}": c.getUTCFullYear(),
+            "{m}": two(c.getUTCMonth() + 1), "{d}": two(c.getUTCDate()), "{H}": two(c.getUTCHours()),
+            "{M}": two(c.getUTCMinutes()), "{S}": two(c.getUTCSeconds())
+        }, k;
+        for (k in map) if (map.hasOwnProperty(k)) t = t.split(k).join(String(map[k]));
+        return t;
+    }
+
+    /* ------------------------- Каналы и плеер ----------------------------- */
+    function nowNext(ch) {
+        var l = Epg.brief(ch), t = nowMin(), i, r = { cur: null, next: null };
+        if (!l) return r;
+        i = progAt(l, t);
+        if (i >= 0) { r.cur = l[i]; r.next = l[i + 1] || null; }
+        else for (i = 0; i < l.length; i++) if (l[i][0] > t) { r.next = l[i]; break; }
+        return r;
+    }
+    function nowNextText(ch) {
+        var nn = nowNext(ch), s = "";
+        if (nn.cur) s += "{col:msx-white}Сейчас " + hm(nn.cur[0]) + "–" + hm(nn.cur[0] + nn.cur[1]) + "{col}  " + esc(nn.cur[2]);
+        if (nn.next) s += (s ? "{br}" : "") + "{col:msx-white}Далее " + hm(nn.next[0]) + "{col}  " + esc(nn.next[2]);
+        return s || "Нет программы передач";
+    }
+    /** Свойства плеера для прямого эфира канала i. */
+    function liveProps(ch, i) {
+        var logo = Epg.logo(ch), p = {
+            "iptv:ch": String(i),
+            "iptv:live": "1",
+            "control:type": "extended",
+            "info:headline": esc(ch.n),
+            "info:text": nowNextText(ch),
+            "label:extension": "{ico:msx-red:fiber-manual-record} Эфир",
+            "button:content:icon": "event-note",
+            "button:content:action": "panel:" + req("epg." + i + ".0"),
+            "button:restart:display": "false",
+            "button:rewind:display": "false",
+            "button:forward:display": "false",
+            "button:speed:display": "false"
+        };
+        if (logo) { p["info:image"] = logo; p["info:size"] = "small"; p["info:round"] = "false"; }
+        return p;
+    }
+    function channelItem(i, num, last) {
+        var ch = PL.channels[i], nn = nowNext(ch), t = nowMin(), logo = Epg.logo(ch);
+        var it = {
+            id: "c" + i,
+            title: num + ". " + esc(ch.n) + (isFav(ch) ? " {ico:msx-yellow:star}" : ""),
+            titleFooter: nn.cur ? "{col:msx-white-soft}" + hm(nn.cur[0]) + "{col} " + esc(nn.cur[2]) : (ch.a > 0 ? "{ico:history} архив " + ch.a + " дн." : ""),
+            image: logo || null,
+            imageFiller: "fit",
+            playerLabel: num + ". " + esc(ch.n),
+            action: "video:" + ch.u,
+            properties: liveProps(ch, i)
+        };
+        if (!logo) it.icon = "live-tv";
+        if (nn.cur) it.progress = Math.max(0, Math.min(1, (t - nn.cur[0]) / nn.cur[1]));
+        if (last) it.focus = true;
+        return it;
+    }
+    function channelList(title, ids, emptyText) {
+        var last = Store.get(per("last"), null), items = [], i;
+        for (i = 0; i < ids.length; i++) items.push(channelItem(ids[i], i + 1, PL.channels[ids[i]].u === last));
+        if (!items.length) items.push({ type: "button", icon: "info", title: emptyText || "Каналов нет", action: "back" });
+        return {
+            type: "list", headline: title, extension: CLOCK, compress: true, cache: false,
+            template: {
+                type: "separate", layout: "0,0,8,1", color: "msx-glass", imageWidth: 1.4, imageFiller: "fit",
+                progressColor: "msx-white", progress: -1
+            },
+            items: items
+        };
+    }
+
+    /* ----------------------------- Экраны --------------------------------- */
+    function errorContent(text) {
+        return {
+            type: "list", headline: "Ошибка", extension: CLOCK,
+            template: { type: "control", layout: "0,0,12,1" },
+            items: [
+                { icon: "error", label: esc(text) },
+                { icon: "refresh", label: "Повторить", action: "reload:menu" },
+                { icon: "playlist-play", label: "Плейлисты", action: "content:" + req("pls") }
+            ]
+        };
+    }
+
+    function menu() {
+        var list = playlists(), cur = playlistById(currentId()), m = [], i, cnt = {}, vis, hg, f;
+        if (!cur) {
+            return {
+                headline: "IPTV Player", extension: CLOCK, flag: "iptv", menu: [
+                    { icon: "add", label: "Добавить плейлист", data: req("kbd.add") },
+                    { icon: "help-outline", label: "О программе", data: req("about") }
+                ]
+            };
+        }
+        if (PL) {
+            vis = visible(); hg = hiddenGroups(); f = favs().length;
+            for (i = 0; i < vis.length; i++) cnt[PL.channels[vis[i]].g] = (cnt[PL.channels[vis[i]].g] || 0) + 1;
+            if (f) m.push({ icon: "star", label: "Избранное", extensionLabel: String(f), data: req("list.fav") });
+            m.push({ icon: "live-tv", label: "Все каналы", extensionLabel: String(vis.length), data: req("list.all") });
+            m.push({ type: "separator", label: "Категории" });
+            for (i = 0; i < PL.groups.length; i++) {
+                if (!cnt[i] || hg.indexOf(PL.groups[i]) >= 0) continue;
+                m.push({ icon: "folder", label: esc(PL.groups[i]), extensionLabel: String(cnt[i]), data: req("list.g" + i) });
+            }
+            m.push({ type: "separator" });
+            m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });
+        }
+        m.push({ icon: "playlist-play", label: "Плейлисты", extensionLabel: esc(cur.name), data: req("pls") });
+        m.push({ icon: "settings", label: "Настройки", data: req("settings") });
+        if (!PL) m.unshift({ icon: "error", label: "Плейлист не загружен", data: errorContent(loadError || "нет связи") });
+        return { headline: esc(cur.name), extension: CLOCK, flag: "iptv", menu: m };
+    }
+
+    function listContent(key) {
+        var ids = [], i, vis, fl, q, ch;
+        if (!PL) return errorContent(loadError || "Плейлист не загружен");
+        if (key === "fav") {
+            fl = favs();
+            for (i = 0; i < fl.length; i++) { var x = indexByUrl(fl[i]); if (x >= 0) ids.push(x); }
+            return channelList("Избранное", ids, "Избранное пусто: в программе канала — «В избранное»");
+        }
+        vis = visible();
+        if (key === "all") return channelList("Все каналы", vis);
+        if (key === "search") {
+            q = norm(lastQuery);
+            for (i = 0; i < vis.length; i++) {
+                ch = PL.channels[vis[i]];
+                if (q && norm(ch.n).indexOf(q) >= 0) ids.push(vis[i]);
+            }
+            return channelList("Поиск: " + esc(lastQuery), ids, "Ничего не найдено");
+        }
+        var gi = parseInt(key.substring(1), 10);
+        for (i = 0; i < vis.length; i++) if (PL.channels[vis[i]].g === gi) ids.push(vis[i]);
+        return channelList(esc(PL.groups[gi]), ids);
+    }
+
+    /** Программа канала на день (панель): эфир, записи архива, будущие передачи. */
+    function epgPanel(i, off, cb) {
+        var ch = PL && PL.channels[i];
+        if (!ch) return cb(null);
+        Epg.loadFull(ch, function (list) {
+            var items = [], from = midnight(off), to = midnight(off + 1), t = nowMin(), k, p, live, rec, focused = false;
+            var fav = isFav(ch), fl = favs(), fpos = fl.indexOf(ch.u);
+            items.push({ id: "fav", icon: fav ? "star" : "star-border", label: fav ? "Убрать из избранного" : "Добавить в избранное", action: "interaction:commit", data: { a: "fav", i: i } });
+            if (fav && fpos > 0) items.push({ icon: "arrow-upward", label: "Избранное: выше (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: -1 } });
+            if (fav && fpos < fl.length - 1) items.push({ icon: "arrow-downward", label: "Избранное: ниже (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: 1 } });
+            if (off > -7) items.push({ icon: "chevron-left", label: "← " + dayLabel(off - 1), action: "panel:" + req("epg." + i + "." + (off - 1)) });
+            if (!list) items.push({ icon: "info", label: "Нет программы передач для этого канала" });
+            else {
+                for (k = 0; k < list.length; k++) {
+                    p = list[k];
+                    if (p[0] + p[1] <= from || p[0] >= to) continue;
+                    live = p[0] <= t && t < p[0] + p[1];
+                    rec = !live && hasRecord(ch, p);
+                    var it = {
+                        label: "{col:msx-white-soft}" + hm(p[0]) + "{col}  " + esc(p[2]),
+                        extensionIcon: live ? "msx-red:fiber-manual-record" : rec ? "history" : p[0] > t ? "schedule" : "blank"
+                    };
+                    if (live) {
+                        it.action = "video:" + ch.u;
+                        it.playerLabel = esc(ch.n);
+                        it.properties = liveProps(ch, i);
+                    } else if (rec) {
+                        it.action = "video:" + archiveUrl(ch, p[0], p[1]);
+                        it.playerLabel = esc(ch.n) + " — " + esc(p[2]);
+                        it.properties = archiveProps(ch, i, p);
+                    } else if (p[0] > t) {
+                        it.action = "info:Передача начнётся " + dayLabel(off).toLowerCase() + " в " + hm(p[0]);
+                    } else {
+                        it.action = "info:Записи этой передачи нет в архиве";
+                    }
+                    if (!focused && (live || (off !== 0 && k === 0) || (p[0] + p[1] > t && off === 0))) { it.focus = true; focused = true; }
+                    items.push(it);
+                }
+            }
+            if (off < 2) items.push({ icon: "chevron-right", label: dayLabel(off + 1) + " →", action: "panel:" + req("epg." + i + "." + (off + 1)) });
+            items.push({ icon: "visibility-off", label: "Скрыть канал", action: "interaction:commit", data: { a: "hidech", i: i } });
+            cb({
+                headline: esc(ch.n) + " — " + dayLabel(off), cache: false,
+                template: { type: "control", layout: "0,0,8,1" },
+                items: items
+            });
+        });
+    }
+    function archiveProps(ch, i, p) {
+        var logo = Epg.logo(ch), r = {
+            "iptv:ch": String(i),
+            "control:type": "extended",
+            "info:headline": esc(ch.n) + " — " + dayLabel(dayOf(p[0])).toLowerCase() + " " + hm(p[0]) + "–" + hm(p[0] + p[1]),
+            "info:text": "{col:msx-white}" + esc(p[2]) + "{col}" + (p[3] ? "{br}" + esc(p[3]) : ""),
+            "label:extension": "{ico:history} Архив",
+            "button:content:icon": "event-note",
+            "button:content:action": "panel:" + req("epg." + i + "." + dayOf(p[0])),
+            "button:speed:display": "false"
+        };
+        if (logo) { r["info:image"] = logo; r["info:size"] = "small"; r["info:round"] = "false"; }
+        return r;
+    }
+    function dayOf(min) { var off = 0; while (min < midnight(off) && off > -10) off--; while (min >= midnight(off + 1) && off < 5) off++; return off; }
+
+    function playlistsContent() {
+        var list = playlists(), cur = currentId(), items = [], i;
+        for (i = 0; i < list.length; i++) {
+            items.push({
+                icon: list[i].id === cur ? "radio-button-checked" : "radio-button-unchecked",
+                label: esc(list[i].name), extensionLabel: list[i].id === cur ? "открыт" : "",
+                action: "panel:" + req("plmenu." + list[i].id)
+            });
+        }
+        items.push({ icon: "add", label: "Добавить плейлист", action: "content:" + req("kbd.add") });
+        return {
+            type: "list", headline: "Плейлисты", extension: CLOCK, cache: false,
+            template: { type: "control", layout: "0,0,12,1" }, items: items
+        };
+    }
+    function playlistMenu(id) {
+        var pl = playlistById(id), cur = id === currentId(), items = [];
+        if (!pl) return null;
+        if (!cur) items.push({ icon: "play-arrow", label: "Открыть", action: "interaction:commit", data: { a: "plopen", id: id } });
+        else items.push({ icon: "refresh", label: "Обновить", action: "interaction:commit", data: { a: "plreload" } });
+        items.push({ icon: "edit", label: "Переименовать", action: "content:" + req("kbd.name." + id) });
+        items.push({ icon: "link", label: "Изменить ссылку", action: "content:" + req("kbd.url." + id) });
+        items.push({ icon: "delete", label: "Удалить", action: "panel:" + req("pldel." + id) });
+        return { headline: esc(pl.name), cache: false, template: { type: "control", layout: "0,0,8,1" }, items: items };
+    }
+
+    function settingsContent() {
+        var hc = PL ? hiddenChannels().length : 0, hg = PL ? hiddenGroups().length : 0;
+        return {
+            type: "list", headline: "Настройки", extension: CLOCK, cache: false,
+            template: { type: "control", layout: "0,0,12,1" },
+            items: [
+                { icon: "folder", label: "Скрыть / показать категории", extensionLabel: hg ? "скрыто " + hg : "", action: "content:" + req("hidegroups") },
+                { icon: "visibility-off", label: "Скрытые каналы", extensionLabel: String(hc), action: "content:" + req("hiddench") },
+                { icon: "refresh", label: "Обновить плейлист", action: "interaction:commit", data: { a: "plreload" } },
+                { icon: "event-note", label: "Обновить программу передач", action: "interaction:commit", data: { a: "epgreload" } },
+                { icon: "help-outline", label: "О программе", action: "content:" + req("about") }
+            ]
+        };
+    }
+    function hideGroupsContent() {
+        var items = [{ icon: "done", label: "Готово — обновить меню", action: "[back|reload:menu]" }], i, h = hiddenGroups();
+        if (PL) for (i = 0; i < PL.groups.length; i++) {
+            items.push({
+                id: "hg" + i, label: esc(PL.groups[i]),
+                extensionIcon: h.indexOf(PL.groups[i]) >= 0 ? "msx-red:visibility-off" : "visibility",
+                action: "interaction:commit", data: { a: "tg", g: i }
+            });
+        }
+        return { type: "list", headline: "Категории: OK — скрыть / показать", extension: CLOCK, cache: false, template: { type: "control", layout: "0,0,12,1" }, items: items };
+    }
+    function hiddenChannelsContent() {
+        var items = [{ icon: "done", label: "Готово — обновить меню", action: "[back|reload:menu]" }], h = hiddenChannels(), i, x;
+        for (i = 0; i < h.length; i++) {
+            x = PL ? indexByUrl(h[i]) : -1;
+            if (x < 0) continue;
+            items.push({ id: "hc" + x, label: esc(PL.channels[x].n), extensionIcon: "msx-red:visibility-off", action: "interaction:commit", data: { a: "tc", i: x } });
+        }
+        if (items.length === 1) items.push({ icon: "info", label: "Скрытых каналов нет. Скрыть канал — в его программе передач" });
+        return { type: "list", headline: "Скрытые каналы: OK — вернуть / скрыть", extension: CLOCK, cache: false, template: { type: "control", layout: "0,0,12,1" }, items: items };
+    }
+    function aboutContent() {
+        return {
+            type: "pages", headline: "IPTV Player " + VERSION, extension: CLOCK,
+            pages: [{
+                items: [{
+                    type: "default", layout: "0,0,12,5", color: "msx-glass", headline: "Управление",
+                    text: [
+                        "{ico:menu} Меню слева: избранное, все каналы, категории, поиск, плейлисты, настройки.{br}",
+                        "{ico:live-tv} OK на канале — смотреть. В плеере: OK — панель, ⏮ ⏭ — соседние каналы,{br}",
+                        "{ico:event-note} кнопка «программа» в панели — передачи по дням: ● эфир, {ico:history} запись, {ico:schedule} будущая.{br}",
+                        "{ico:star} Избранное и скрытие канала — в программе канала. Категории скрываются в настройках.{br}",
+                        "{ico:playlist-play} Плейлистов может быть несколько: «Плейлисты» → «Добавить», ссылка вводится с пульта.{br}{br}",
+                        "Программа передач: epg.one, обновляется каждые 3 часа."
+                    ]
+                }, { type: "button", layout: "0,5,3,1", icon: "arrow-back", label: "Назад", action: "back" }]
+            }]
+        };
+    }
+
+    /* ----------------------- Экранная клавиатура -------------------------- */
+    var LAYOUTS = {
+        en: ["1234567890-.", "qwertyuiop/:", "asdfghjkl_?=", "zxcvbnm&%+@#"],
+        ru: ["1234567890-.", "йцукенгшщзхъ", "фывапролджэё", "ячсмитьбю,!?"]
+    };
+    var KB = { mode: "", id: "", val: "", shift: false, lang: "en", focus: null };
+    var lastQuery = "";
+
+    function kbStart(mode) {
+        var parts = mode.split("."), pl;
+        // Перерисовка клавиатуры (⇧, язык) идёт через reload:content — введённое не сбрасываем.
+        if (KB.keep) { KB.keep = false; return; }
+        KB.mode = parts[0]; KB.id = parts[1] || ""; KB.shift = false; KB.focus = null;
+        pl = KB.id ? playlistById(KB.id) : null;
+        if (KB.mode === "name") { KB.val = pl ? pl.name : ""; KB.lang = "ru"; }
+        else if (KB.mode === "url") { KB.val = pl ? pl.url : ""; KB.lang = "en"; }
+        else if (KB.mode === "search") { KB.val = ""; KB.lang = "ru"; }
+        else { KB.val = "http://"; KB.lang = "en"; }
+    }
+    function kbTitle() {
+        return KB.mode === "add" ? "Новый плейлист: ссылка M3U" : KB.mode === "name" ? "Название плейлиста"
+            : KB.mode === "url" ? "Ссылка на плейлист" : "Поиск канала";
+    }
+    function kbShown() {
+        var v = KB.val, max = 64;
+        if (v.length > max) v = "…" + v.substring(v.length - max + 1);
+        return "{col:msx-white}" + esc(v) + "{col}{txt:msx-white-soft:▏}";
+    }
+    function kbContent() {
+        var rows = LAYOUTS[KB.lang], items = [], y, x, c, id, urlMode = KB.mode === "add" || KB.mode === "url";
+        items.push({ id: "kv", type: "space", layout: "0,0,12,1", color: "msx-black-soft", text: kbShown() });
+        for (y = 0; y < 4; y++) for (x = 0; x < 12; x++) {
+            c = rows[y].charAt(x);
+            if (KB.shift) c = c.toUpperCase();
+            id = "k" + y + "_" + x;
+            items.push({ id: id, type: "button", layout: x + "," + (y + 1) + ",1,1", label: c, action: "interaction:commit", data: { k: c, f: id } });
+        }
+        function key(id, layout, icon, label, k) {
+            items.push({ id: id, type: "button", layout: layout, icon: icon, label: label, action: "interaction:commit", data: { k: k, f: id } });
+        }
+        key("kshift", "0,5,1,1", KB.shift ? "keyboard-capslock" : "keyboard-arrow-up", "", "shift");
+        key("klang", "1,5,2,1", "language", KB.lang === "en" ? "АБВ" : "ABC", "lang");
+        if (urlMode) key("khttp", "3,5,2,1", "", "http://", "http");
+        else key("kdot", "3,5,2,1", "", ".  ( )", "dot");
+        key("kspace", "5,5,3,1", "space-bar", "", " ");
+        key("kback", "8,5,1,1", "backspace", "", "bs");
+        key("kclear", "9,5,1,1", "clear", "", "clr");
+        key("kok", "10,5,2,1", "done", KB.mode === "search" ? "Найти" : "Готово", "ok");
+        for (y = 0; y < items.length; y++) if (items[y].id === KB.focus) items[y].focus = true;
+        return { type: "pages", headline: kbTitle(), extension: CLOCK, cache: false, reuse: false, restore: false, pages: [{ items: items }] };
+    }
+    function kbKey(k, focusId) {
+        if (k === "shift") { KB.shift = !KB.shift; KB.focus = focusId; KB.keep = true; return act("reload:content"); }
+        if (k === "lang") { KB.lang = KB.lang === "en" ? "ru" : "en"; KB.focus = focusId; KB.keep = true; return act("reload:content"); }
+        if (k === "ok") return kbSubmit();
+        if (k === "bs") KB.val = KB.val.substring(0, KB.val.length - 1);
+        else if (k === "clr") KB.val = "";
+        else if (k === "http") { if (!/^https?:\/\//i.test(KB.val)) KB.val = "http://" + KB.val; }
+        else if (k === "dot") KB.val += ".";
+        else KB.val += k;
+        act("update:content:kv", { text: kbShown() });
+    }
+    function newId() { return "p" + new Date().getTime().toString(36); }
+    function kbSubmit() {
+        var v = KB.val.replace(/^\s+|\s+$/g, ""), list, pl, i;
+        if (KB.mode === "search") {
+            if (!v) return warn("Введите часть названия канала");
+            lastQuery = v;
+            return act("content:" + req("list.search"));
+        }
+        if (KB.mode === "name") {
+            if (!v) return warn("Название не может быть пустым");
+            list = playlists();
+            for (i = 0; i < list.length; i++) if (list[i].id === KB.id) list[i].name = v;
+            savePlaylists(list);
+            ok("Плейлист переименован");
+            return act("[back|reload:menu]");
+        }
+        if (!/^https?:\/\/[^\s\/]+\.[^\s]+/i.test(v)) return warn("Ссылка должна начинаться с http:// и вести на плейлист");
+        if (KB.mode === "url") {
+            list = playlists();
+            for (i = 0; i < list.length; i++) if (list[i].id === KB.id) list[i].url = v;
+            savePlaylists(list);
+            Store.del("raw." + KB.id);
+            if (KB.id === currentId()) PL = null;
+            ok("Ссылка изменена");
+            return act("[back|reload:menu]");
+        }
+        // Новый плейлист: проверяем, что ссылка открывается, и сразу делаем его текущим.
+        info("Загрузка плейлиста…");
+        http(v, 40000, function (err, text) {
+            if (err || !/#EXTINF/i.test(text || "")) return warn("Не удалось загрузить плейлист: " + (err || "это не M3U"));
+            list = playlists();
+            pl = { id: newId(), name: "Плейлист " + (list.length + 1), url: v };
+            list.push(pl);
+            savePlaylists(list);
+            Store.set("cur", pl.id);
+            if (!Store.set("raw." + pl.id, text)) Store.del("raw." + pl.id);
+            setPlaylist(pl.id, text);
+            ok("Плейлист добавлен: " + PL.channels.length + " каналов. Переименовать — в «Плейлисты»");
+            act("reload:menu");
+        });
+    }
+
+    /* ---------------------------- Команды --------------------------------- */
+    var loadError = null;
+
+    function command(d) {
+        var i, ch, on, list, l, p;
+        switch (d.a) {
+            case "fav":
+                ch = PL.channels[d.i];
+                on = toggleList("fav", ch.u);
+                act("update:panel:fav", { icon: on ? "star" : "star-border", label: on ? "Убрать из избранного" : "Добавить в избранное" });
+                ok(on ? "Добавлено в избранное" : "Убрано из избранного");
+                act("reload:menu");
+                break;
+            case "favmove":
+                ch = PL.channels[d.i]; l = favs(); p = l.indexOf(ch.u);
+                if (p < 0 || p + d.d < 0 || p + d.d >= l.length) return;
+                l.splice(p, 1); l.splice(p + d.d, 0, ch.u);
+                Store.set(per("fav"), l);
+                ok("Номер в избранном: " + (p + d.d + 1));
+                act("[reload:panel|reload:content]");
+                break;
+            case "hidech":
+                ch = PL.channels[d.i];
+                if (hiddenChannels().indexOf(ch.u) < 0) toggleList("hc", ch.u);
+                ok("Канал скрыт. Вернуть — Настройки → Скрытые каналы");
+                act("[back|reload:menu]");
+                break;
+            case "tg":
+                on = toggleList("hg", PL.groups[d.g]);
+                act("update:content:hg" + d.g, { extensionIcon: on ? "msx-red:visibility-off" : "visibility" });
+                break;
+            case "tc":
+                on = toggleList("hc", PL.channels[d.i].u);
+                act("update:content:hc" + d.i, { extensionIcon: on ? "msx-red:visibility-off" : "visibility" });
+                break;
+            case "plopen":
+                Store.set("cur", d.id); PL = null;
+                act("[back|reload:menu]");
+                break;
+            case "pldel":
+                list = playlists();
+                for (i = 0; i < list.length; i++) if (list[i].id === d.id) { list.splice(i, 1); break; }
+                savePlaylists(list);
+                Store.del("raw." + d.id);
+                if (Store.get("cur", null) === d.id) { Store.del("cur"); PL = null; }
+                ok("Плейлист удалён");
+                act("[back|reload:menu]");
+                break;
+            case "plreload":
+                info("Обновление плейлиста…");
+                loadPlaylist(true, function (err) {
+                    loadError = err;
+                    if (err) warn("Не удалось обновить: " + err);
+                    else { ok("Плейлист обновлён: " + PL.channels.length + " каналов"); act("reload:menu"); }
+                });
+                break;
+            case "epgreload":
+                Epg.index = null; Epg.now = null; Epg.full = {}; Epg.fullOrder = [];
+                if (PL) PL.bound = null;
+                Epg.ensure(function () { if (Epg.now) { ok("Программа передач обновлена"); act("reload:menu"); } else warn("Программа передач недоступна"); });
+                break;
+        }
+    }
+
+    /** Плеер загрузил видео: запоминаем канал и обновляем «сейчас/далее». */
+    function onVideoLoad(infoData) {
+        var i = TVXPropertyTools.getNum(infoData, "iptv:ch", -1), ch;
+        if (!PL || i < 0 || !PL.channels[i]) return;
+        ch = PL.channels[i];
+        Store.set(per("last"), ch.u);
+        if (TVXPropertyTools.getNum(infoData, "iptv:live", 0) === 1) {
+            Epg.ensure(function () { act("player:info:text:" + nowNextText(ch)); });
+        }
+    }
+
+    /* ------------------------ Обработчик MSX ------------------------------ */
+    function Handler() {
+        this.init = function () { };
+        this.ready = function () { };
+        this.handleEvent = function (data) {
+            if (data && data.event === "video:load") onVideoLoad(data.info);
+        };
+        this.handleData = function (data) {
+            var d = data && data.data;
+            if (!d) return;
+            if (d.k != null) kbKey(d.k, d.f);
+            else if (d.a) command(d);
+        };
+        this.handleRequest = function (dataId, data, callback) {
+            var parts = String(dataId).split("."), kind = parts[0];
+            function withPlaylist(build) {
+                loadPlaylist(false, function (err) {
+                    loadError = err;
+                    Epg.ensure(function () { callback(build()); });
+                });
+            }
+            try {
+                switch (kind) {
+                    case "start":
+                        return callback({ name: "IPTV Player", version: VERSION, reference: req("menu") });
+                    case "menu":
+                        return withPlaylist(menu);
+                    case "list":
+                        return withPlaylist(function () { return listContent(parts.slice(1).join(".")); });
+                    case "epg":
+                        return loadPlaylist(false, function (err) {
+                            loadError = err;
+                            Epg.ensure(function () { epgPanel(parseInt(parts[1], 10), parseInt(parts[2], 10) || 0, callback); });
+                        });
+                    case "pls":
+                        return callback(playlistsContent());
+                    case "plmenu":
+                        return callback(playlistMenu(parts[1]));
+                    case "pldel":
+                        return callback({
+                            headline: "Удалить «" + esc((playlistById(parts[1]) || {}).name) + "»?", cache: false,
+                            template: { type: "control", layout: "0,0,8,1" },
+                            items: [
+                                { icon: "delete", label: "Да, удалить", action: "interaction:commit", data: { a: "pldel", id: parts[1] } },
+                                { icon: "close", label: "Отмена", action: "back" }
+                            ]
+                        });
+                    case "kbd":
+                        kbStart(parts.slice(1).join("."));
+                        return callback(kbContent());
+                    case "settings":
+                        return callback(settingsContent());
+                    case "hidegroups":
+                        return callback(hideGroupsContent());
+                    case "hiddench":
+                        return callback(hiddenChannelsContent());
+                    case "about":
+                        return callback(aboutContent());
+                }
+            } catch (e) {
+                return callback(errorContent("Ошибка: " + e.message));
+            }
+            callback(null);
+        };
+    }
+
+    TVXPluginTools.onReady(function () {
+        TVXInteractionPlugin.setupHandler(new Handler());
+        TVXInteractionPlugin.init();
+    });
+})();

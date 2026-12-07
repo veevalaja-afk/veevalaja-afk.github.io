@@ -1,7 +1,7 @@
 ﻿{
-    "name": "IPTV Player (тест)",
-    "version": "0.0.1",
-    "parameter": "content:request:interaction:init@http://veeiptv.duckdns.org/msx/test.html",
+    "name": "IPTV Player",
+    "version": "1.0.0",
+    "parameter": "menu:request:interaction:start@http://veeiptv.duckdns.org/msx/plugin.html",
     "launcher": {
         "icon": "live-tv",
         "color": "msx-black-soft"

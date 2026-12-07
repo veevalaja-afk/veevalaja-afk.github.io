@@ -1,0 +1,52 @@
+name: Сайт и программа передач
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "7 */3 * * *"   # каждые 3 часа — свежая программа передач
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Сборка сайта
+        run: |
+          mkdir -p _site
+          cp -r msx _site/
+          cp CNAME README.md _site/ 2>/dev/null || true
+          touch _site/.nojekyll
+      - name: Программа передач (epg.one)
+        run: |
+          for i in 1 2 3; do
+            python tools/epg.py --out _site/epg && break
+            echo "повтор через минуту"; sleep 60
+          done
+          test -f _site/epg/index.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
