@@ -1,8 +1,8 @@
-# IPTV Player для Media Station X
+﻿# IPTV Player РґР»СЏ Media Station X
 
-Плеер IPTV для телевизоров с Media Station X (Hisense VIDAA и др.).
+РџР»РµРµСЂ IPTV РґР»СЏ С‚РµР»РµРІРёР·РѕСЂРѕРІ СЃ Media Station X (Hisense VIDAA Рё РґСЂ.).
 
-Подключение на телевизоре: Media Station X → Settings → Start Parameter → Setup →
-ввести `veevalaja-afk.github.io`.
+РџРѕРґРєР»СЋС‡РµРЅРёРµ РЅР° С‚РµР»РµРІРёР·РѕСЂРµ: Media Station X в†’ Settings в†’ Start Parameter в†’ Setup в†’
+РІРІРµСЃС‚Рё `veevalaja-afk.github.io`.
 
-Плейлисты вводятся и хранятся только на телевизоре — в этом репозитории их нет.
+РџР»РµР№Р»РёСЃС‚С‹ РІРІРѕРґСЏС‚СЃСЏ Рё С…СЂР°РЅСЏС‚СЃСЏ С‚РѕР»СЊРєРѕ РЅР° С‚РµР»РµРІРёР·РѕСЂРµ вЂ” РІ СЌС‚РѕРј СЂРµРїРѕР·РёС‚РѕСЂРёРё РёС… РЅРµС‚.
