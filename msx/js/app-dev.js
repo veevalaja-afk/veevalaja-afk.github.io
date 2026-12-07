@@ -920,7 +920,7 @@
             }
             if (data && data.message === "lready") {
                 /*DBG*/info("DBG lready bg=" + bgPending);/*DBG*/
-                if (bgPending && new Date().getTime() > keepUntil - 3000) { bgPending = false; act("player:show"); }
+                if (bgPending) { bgPending = false; act("player:show"); }
                 return;
             }
             if (data && data.message === "bgexit") {
@@ -933,13 +933,18 @@
         };
         this.handleRequest = function (dataId, data, reply) {
             var parts = String(dataId).split("."), kind = parts[0];
-            if (kind === "bg") { dataId = parts.slice(1).join("."); parts = parts.slice(1); kind = parts[0]; }
+            if (kind === "bg") { isCopy = true; dataId = parts.slice(1).join("."); parts = parts.slice(1); kind = parts[0]; }
             else if (kind === "list" || kind === "dev") {
                 if (bgPending) { bgPending = false; act("player:show"); }
                 lastList = dataId;
             }
             // Свой фон у каждого экрана (у панелей MSX его не показывает).
-            function callback(r) { if (r && !r.background) r.background = BG; reply(r); }
+            var isCopy = false;
+            function callback(r) {
+                if (r && !r.background) r.background = BG;
+                if (r && isCopy) delete r.ready; // копия списка после ☰ — без хука возврата
+                reply(r);
+            }
             function withPlaylist(build) {
                 loadPlaylist(false, function (err) {
                     loadError = err;
