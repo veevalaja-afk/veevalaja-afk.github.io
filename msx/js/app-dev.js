@@ -883,6 +883,8 @@
     /** Плеер загрузил видео: запоминаем канал и обновляем «сейчас/далее». */
     function onVideoLoad(infoData) {
         var i = TVXPropertyTools.getNum(infoData, "iptv:ch", -1), ch;
+        // Кнопка ⏏ справа внизу: вместо остановки — назад к списку, канал играет фоном.
+        if (i >= 0) act("player:button:eject:setup", { icon: "keyboard-arrow-up", action: "interaction:commit:message:keep" });
         if (!PL || i < 0 || !PL.channels[i]) return;
         ch = PL.channels[i];
         Store.set(per("last"), ch.u);
