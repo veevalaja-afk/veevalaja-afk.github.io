@@ -36,7 +36,8 @@
     }
     function extLaunch(it, url) {
         it.action = "system:tvx:launch:org.videolan.vlc"; // без пакета Android показывает выбор плеера
-        // Сразу экран видео VLC: через StartActivity VLC спрашивает доступ к файлам.
+        // Просим сразу экран видео VLC (MSX 0.1.168 component игнорирует и открывает StartActivity —
+        // VLC тогда может показать просьбу о доступе к файлам, но поток всё равно запускает).
         it.data = { uri: url, type: "video/*", component: { "package": "org.videolan.vlc", "class": "org.videolan.vlc.gui.video.VideoPlayerActivity" } };
         return it;
     }
