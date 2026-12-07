@@ -495,7 +495,8 @@
             return {
                 headline: "IPTV Player", extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
                     { icon: "add", label: "Добавить плейлист", data: req("kbd.add") },
-                    { icon: "help-outline", label: "О программе", data: req("about") }
+                    { icon: "help-outline", label: "О программе", data: req("about") },
+                    /*DEV*/{ icon: "bug-report", label: "DEV: тест", data: req("dev") }/*DEV*/
                 ]
             };
         }
@@ -886,12 +887,15 @@
         if (!PL || i < 0 || !PL.channels[i]) return;
         ch = PL.channels[i];
         Store.set(per("last"), ch.u);
+        bgPending = false; // выбран канал — обычная навигация
         if (TVXPropertyTools.getNum(infoData, "iptv:live", 0) === 1) {
             Epg.ensure(function () { act("player:info:text:" + nowNextText(ch)); });
         }
     }
 
     /* ------------------------ Обработчик MSX ------------------------------ */
+    var lastList = null; // последний открытый список каналов (id запроса)
+    var bgPending = false; // открыта копия списка после ☰ — возврат к исходному списку показывает плеер
     var keepUntil = 0; // нажата ☰ — следующий уход плеера в фон не останавливает видео
     function Handler() {
         this.init = function () { };
@@ -904,9 +908,17 @@
             // Кнопки плеера: «interaction:commit:message:fav.N» (данные-объект в свойствах плеера не передать).
             m = /^fav\.(\d+)$/.exec(data && typeof data.message === "string" ? data.message : "");
             if (m) return command({ a: "fav", i: parseInt(m[1], 10), p: 1 });
-            if (data && data.message === "keep") { keepUntil = new Date().getTime() + 5000; act("back"); return; }
+            /*DBG*/if (data && /^(keep|bgexit)$/.test(data.message)) info("DBG " + data.message + " bg=" + bgPending + " list=" + lastList);/*DBG*/
+            if (data && data.message === "keep") {
+                // ☰: поверх открываем копию текущего списка. «Назад» с неё возвращает к исходному списку —
+                // он без кэша, MSX запрашивает его заново, и тут мы снова показываем плеер (= «скрыть меню»).
+                keepUntil = new Date().getTime() + 5000;
+                if (lastList) { bgPending = true; act("content:request:interaction:bg." + lastList + "@" + SELF); }
+                else act("back");
+                return;
+            }
             if (data && data.message === "bgexit") {
-                if (new Date().getTime() < keepUntil) keepUntil = 0; else act("player:eject");
+                if (new Date().getTime() < keepUntil) keepUntil = 0; else { bgPending = false; act("player:eject"); }
                 return;
             }
             if (!d) return;
@@ -915,6 +927,11 @@
         };
         this.handleRequest = function (dataId, data, reply) {
             var parts = String(dataId).split("."), kind = parts[0];
+            if (kind === "bg") { dataId = parts.slice(1).join("."); parts = parts.slice(1); kind = parts[0]; }
+            else if (kind === "list" || kind === "dev") {
+                if (bgPending) { bgPending = false; act("player:show"); }
+                lastList = dataId;
+            }
             // Свой фон у каждого экрана (у панелей MSX его не показывает).
             function callback(r) { if (r && !r.background) r.background = BG; reply(r); }
             function withPlaylist(build) {
@@ -963,6 +980,7 @@
                         return callback(hiddenChannelsContent());
                     case "about":
                         return callback(aboutContent());
+                    /*DEV*/case "dev": return callback({ type: "list", headline: "DEV", cache: false, template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8", properties: liveProps({ n: "Тест", u: "test", g: 0 }, 0) }] });/*DEV*/
                 }
             } catch (e) {
                 return callback(errorContent("Ошибка: " + e.message));
