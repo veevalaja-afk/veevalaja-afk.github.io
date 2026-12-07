@@ -12,7 +12,7 @@
     var SELF = window.location.href.replace(/[?#].*$/, ""); // plugin.html (или тестовая копия)
     /* Оформление как в Android-версии: тёмно-синий фон, карточки #262E42, акцент красный. */
     var BG = BASE + "img/bg.png";
-    var C = { card: "#262E42", panel: "rgba(22,29,46,0.92)", bar: "#DDE2EE", barBack: "#4A5470", accent: "#E53935" };
+    var C = { card: "#262E42", logo: "#1B2233", panel: "rgba(22,29,46,0.92)", bar: "#DDE2EE", barBack: "#4A5470", accent: "#E53935" };
     var EPG = BASE.replace(/msx\/$/, "") + "epg/";
     var CLOCK = "{ico:access-time} {now:time:hh:mm}";
     var DAY = 1440; // минут в сутках
@@ -424,8 +424,11 @@
         return it;
     }
     function channelList(title, ids, emptyText) {
-        var last = Store.get(per("last"), null), items = [], i;
-        for (i = 0; i < ids.length; i++) items.push(channelItem(ids[i], i + 1, PL.channels[ids[i]].u === last));
+        var last = Store.get(per("last"), null), items = [], i, focusIdx = -1;
+        for (i = 0; i < ids.length; i++) {
+            items.push(channelItem(ids[i], i + 1, PL.channels[ids[i]].u === last));
+            if (PL.channels[ids[i]].u === last) focusIdx = ids[i];
+        }
         if (!items.length) items.push({ type: "button", icon: "info", title: emptyText || "Каналов нет", action: "back" });
         return {
             type: "list", headline: title, extension: CLOCK, cache: false,
@@ -433,14 +436,28 @@
                 layout: "0,0,7,1", color: C.card, imageWidth: 1.3, imageFiller: "fit",
                 progressColor: C.bar, progressBackColor: C.barBack, progress: -1
             },
-            underlay: { items: [{ id: "side", type: "space", layout: "7,0,5,6", offset: "0.2,0,-0.2,0", color: C.panel, text: "" }] },
+            underlay: { items: sideItems(focusIdx >= 0 ? focusIdx : ids[0]) },
             items: items
         };
     }
-    /** Колонка справа: канал в фокусе — логотип, сейчас / далее, архив. */
+    /** Колонка справа (подложка списка): логотип канала и программа. */
+    function sideItems(i) {
+        var d = sideData(i) || { headline: "", text: "", image: null };
+        return [
+            { id: "sidelogo", type: "space", layout: "7,0,5,2", offset: "0.2,0,-0.2,0", color: C.logo, image: d.image || BG, imageFiller: "fit" },
+            { id: "side", type: "space", layout: "7,2,5,4", offset: "0.2,0,-0.2,0", color: C.panel, headline: d.headline, text: d.text }
+        ];
+    }
     function sideInfo(i) {
+        var d = sideData(i);
+        if (!d) return;
+        // Элементы подложки MSX адресует с приставкой «underlay:».
+        act("update:content:underlay:sidelogo", { image: d.image || BG });
+        act("update:content:underlay:side", { headline: d.headline, text: d.text });
+    }
+    function sideData(i) {
         var ch = PL && PL.channels[i], nn, t = nowMin(), s = [], logo, el;
-        if (!ch) return;
+        if (!ch) return null;
         nn = nowNext(ch); logo = Epg.logo(ch);
         s.push("{col:msx-white-soft}" + esc(PL.groups[ch.g] || "") + "{col}");
         if (nn.cur) {
@@ -452,8 +469,7 @@
         if (nn.next) s.push("{br}{br}{col:msx-white}Далее " + hm(nn.next[0]) + "{col}{br}" + esc(nn.next[2]));
         if (!nn.cur && !nn.next) s.push("{br}{br}Нет программы передач");
         if (ch.a > 0) s.push("{br}{br}{ico:history} Архив " + ch.a + " дн. — кнопка программы в плеере");
-        // Элементы подложки MSX адресует с приставкой «underlay:».
-        act("update:content:underlay:side", { headline: esc(ch.n), text: s.join(""), image: logo || null });
+        return { headline: esc(ch.n), text: s.join(""), image: logo };
     }
 
     /* ----------------------------- Экраны --------------------------------- */
