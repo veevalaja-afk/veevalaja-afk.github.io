@@ -695,6 +695,7 @@
             });
         }
         if (!items.length) items.push({ icon: "info", label: "Избранное пусто: в программе канала или кнопкой ★ в плеере — «В избранное»", action: "back" });
+        /*DEV*/items.push({ icon: "bug-report", label: "DEV: избранное = первые 6 каналов", action: "interaction:commit", data: { a: "devfav" } });/*DEV*/
         return { type: "list", headline: "Избранное: OK — задать номер", extension: CLOCK, cache: false, template: { type: "control", layout: "0,0,12,1" }, items: items };
     }
     /** Номер занят — спросить, ставить ли. */
@@ -919,6 +920,7 @@
                 ok(on ? "Добавлено в избранное" : "Убрано из избранного");
                 act("reload:menu");
                 break;
+            /*DEV*/case "devfav": l = visible().slice(0, 6); for (i = 0; i < l.length; i++) l[i] = PL.channels[l[i]].u; Store.set(per("fav"), l); act("reload:content"); break;/*DEV*/
             /*DEV*/case "devpl": KB.mode = "add"; KB.val = "https://iptv-org.github.io/iptv/countries/ru.m3u"; kbSubmit(); break;/*DEV*/
             case "favnum": // подтверждено: канал на номер n, бывший владелец номера — следующим
                 l = favSetNumber(d.i, d.n, d.o);
