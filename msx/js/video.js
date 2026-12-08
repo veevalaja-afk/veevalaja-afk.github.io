@@ -12,6 +12,83 @@ function IptvVideo() {
     var audioDropped = false, retriedHls = false;
 
     var codecInfo = "", statusTimer = null;
+
+    /* ---- Перемотка архива/эфира: поток провайдера «живой» (utc=начало), поэтому перематываем,
+       перезапуская его с нужного момента. Шкала: от TL.ts до TL.te (секунды, unix). ---- */
+    var TL = null, seekTimer = null, seekTarget = null;
+    function nowSec() { return Math.floor(new Date().getTime() / 1000); }
+    function two(n) { return (n < 10 ? "0" : "") + n; }
+    function fill(t, start, now, d) {
+        var c = new Date(start * 1000), map = {
+            "${start}": start, "${end}": start + d, "${timestamp}": now, "${offset}": now - start, "${duration}": d,
+            "{utc}": start, "{start}": start, "{utcend}": start + d, "{end}": start + d, "{lutc}": now, "{now}": now,
+            "{timestamp}": now, "{duration}": d, "{offset}": now - start, "{Y}": c.getUTCFullYear(),
+            "{m}": two(c.getUTCMonth() + 1), "{d}": two(c.getUTCDate()), "{H}": two(c.getUTCHours()),
+            "{M}": two(c.getUTCMinutes()), "{S}": two(c.getUTCSeconds())
+        }, k;
+        for (k in map) if (map.hasOwnProperty(k)) t = t.split(k).join(String(map[k]));
+        return t;
+    }
+    /** Та же логика, что archiveUrl() в app.js. */
+    function arcUrl(start) {
+        var u = TL.lu, now = nowSec(), d = Math.max(60, TL.te - start), f, q, path, base, file, name, nf;
+        if (TL.cs) {
+            f = fill(TL.cs, start, now, d);
+            return TL.ct === "append" || (f.indexOf("http") !== 0 && f.charAt(0) !== "/") ? u + f : f;
+        }
+        if (/^(flussonic|flussonic-hls|fs|flussonic-ts)$/.test(TL.ct || "")) {
+            q = u.indexOf("?") >= 0 ? u.substring(u.indexOf("?")) : ""; path = u.replace(/\?.*$/, "");
+            base = path.replace(/\/[^\/]*$/, ""); file = path.replace(/^.*\//, "");
+            if (/\.m3u8$/.test(file)) { name = file.replace(/\.m3u8$/, ""); nf = (/^(index|mono|video)$/.test(name) ? name : "index") + "-" + start + "-" + d + ".m3u8"; }
+            else if (/\.ts$/.test(file)) nf = "timeshift_abs-" + start + ".ts";
+            else nf = file + "/index-" + start + "-" + d + ".m3u8";
+            return base + "/" + nf + q;
+        }
+        return u + (u.indexOf("?") >= 0 ? "&" : "?") + "utc=" + start + "&lutc=" + now;
+    }
+    function setupTimeline() {
+        var P = TVXServices.urlParams, ts = parseInt(P.get("ts"), 10), te = parseInt(P.get("te"), 10), n = nowSec();
+        if (P.get("tl") !== "1" || !(ts > 0) || !(te > 0) || !P.get("lu")) return;
+        TL = { ts: ts, te: te, lu: P.get("lu"), ct: P.get("ct") || "", cs: P.get("cs") || "", line: P.get("live") === "1", base: ts };
+        TL.live = TL.line; // line — шкала эфира (до «сейчас»), live — сейчас играет прямой эфир
+        // Список каналов мог быть открыт давно — шкала эфира не длиннее 4 часов.
+        if (TL.line && n - TL.ts > 4 * 3600) { TL.ts = n - 3600; TL.te = n; }
+    }
+    /** Позиция на шкале (секунды от TL.ts). */
+    function tlPos() {
+        if (seekTarget != null) return seekTarget;
+        if (TL.live) return Math.max(0, nowSec() - TL.ts);
+        return Math.max(0, TL.base - TL.ts + (player ? player.currentTime || 0 : 0));
+    }
+    function tlDur() {
+        var end = TL.line ? Math.max(TL.te, nowSec()) : TL.te;
+        return Math.max(end - TL.ts, tlPos(), 1);
+    }
+    function tlSeek(p) {
+        var n = nowSec(), max = (TL.line ? n : Math.min(n, TL.te)) - TL.ts;
+        p = Math.max(0, Math.min(p, max));
+        seekTarget = p;
+        // Кнопки перемотки жмут подряд — поток перезапускаем один раз, когда нажатия закончились.
+        if (seekTimer) clearTimeout(seekTimer);
+        seekTimer = setTimeout(function () {
+            var t = TL.ts + seekTarget, live = TL.line && t >= nowSec() - 20;
+            seekTimer = null; seekTarget = null;
+            if (live && TL.live) return; // уже эфир
+            if (!live && !TL.live && Math.abs(t - (TL.base + (player.currentTime || 0))) < 5) return; // то же место
+            TL.live = live;
+            TL.base = live ? 0 : t;
+            restart(live ? TL.lu : arcUrl(t));
+        }, 900);
+    }
+    /** Перезапуск того же плеера с новой ссылкой (перемотка). */
+    function restart(newUrl) {
+        if (!player) return;
+        clearPic();
+        url = newUrl; netRetries = 0; mediaRecovered = false; ended = false;
+        TVXVideoPlugin.startLoading();
+        if (engine === "native") { player.src = url; player.load(); }
+        else { destroyHls(); try { player.removeAttribute("src"); player.load(); } catch (e) {} startHls(); }
+    }
     function log(t) { TVXVideoPlugin.debug("IPTV video: " + t); }
     /** Строка внизу экрана — только когда что-то пошло не так (видно и на фото с телевизора). */
     function status(t) {
@@ -124,7 +201,8 @@ function IptvVideo() {
     }
     function startHls() {
         engine = "hls";
-        hls = new Hls({ enableWorker: true, lowLatencyMode: false, backBufferLength: 30 });
+        // Архив с перемоткой: поток провайдера «живой», но начинается ровно с utc — играем с начала, а не с «края».
+        hls = new Hls({ enableWorker: true, lowLatencyMode: false, backBufferLength: 30, startPosition: TL && !TL.live ? 0 : -1 });
         hls.subtitleDisplay = false;
         hls.on(Hls.Events.FRAG_PARSING_INIT_SEGMENT, function (ev, data) {
             var t = data && data.tracks;
@@ -181,6 +259,7 @@ function IptvVideo() {
     this.ready = function () {
         if (!player) { TVXVideoPlugin.error("Плеер не инициализирован"); return; }
         url = TVXServices.urlParams.get("url") || "";
+        setupTimeline();
         if (!url) { TVXVideoPlugin.warn("Нет адреса потока"); return; }
         TVXVideoPlugin.startLoading();
         if (TVXServices.urlParams.get("e") !== "native" && window.Hls && Hls.isSupported()) startHls();
@@ -206,9 +285,9 @@ function IptvVideo() {
     this.play = function () { if (player) player.play(); };
     this.pause = function () { if (player) player.pause(); };
     this.stop = function () { if (player) player.pause(); };
-    this.getDuration = function () { return player ? player.duration : 0; };
-    this.getPosition = function () { return player ? player.currentTime : 0; };
-    this.setPosition = function (p) { if (player) player.currentTime = p; };
+    this.getDuration = function () { return TL ? tlDur() : player ? player.duration : 0; };
+    this.getPosition = function () { return TL ? tlPos() : player ? player.currentTime : 0; };
+    this.setPosition = function (p) { if (TL) tlSeek(p); else if (player) player.currentTime = p; };
     this.setVolume = function (v) { if (player) player.volume = v / 100; };
     this.getVolume = function () { return player ? player.volume * 100 : 100; };
     this.setMuted = function (m) { if (player) player.muted = m; };

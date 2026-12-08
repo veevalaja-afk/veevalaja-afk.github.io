@@ -52,11 +52,28 @@
     function clockPos() { var p = Store.get("clockpos", "tr"); return CLOCK_POS.indexOf(p) < 0 ? "tr" : p; }
     function clockParam() { return clockOn() ? "&clk=" + clockPos() : ""; }
     /** Записывает в пункт действие воспроизведения выбранным плеером. */
-    function setPlay(it, url, ch) {
+    function setPlay(it, url, ch, tl) {
         var m = playerMode();
         if (m === "ext" || (ch && isExt(ch))) return extLaunch(it, url);
-        it.action = m === "hls" ? "video:plugin:" + HLS_PLUGIN + encodeURIComponent(url) + clockParam() : "video:" + url;
+        it.action = m === "hls" ? "video:plugin:" + HLS_PLUGIN + encodeURIComponent(url) + clockParam() + (tl ? seekParam(ch, tl) : "") : "video:" + url;
         return it;
+    }
+    /** Можно ли перематывать: канал с архивом и наш видеоплагин (он перезапускает поток с нужного момента). */
+    function canSeek(ch) { return ch && ch.a > 0 && playerMode() === "hls" && !isExt(ch); }
+    /**
+     * Перемотка в видеоплагине: шкала от ts до te (минуты). live=1 — сейчас эфир.
+     * Плагину передаём, как строить ссылку на архив (u/ct/cs), — сам перезапускает поток с utc=… .
+     */
+    function seekParam(ch, tl) {
+        if (!canSeek(ch)) return "";
+        var ts = Math.max(tl.ts, oldest(ch));
+        return "&tl=1&ts=" + ts * 60 + "&te=" + tl.te * 60 + (tl.live ? "&live=1" : "") +
+            "&lu=" + encodeURIComponent(ch.u) + (ch.ct ? "&ct=" + encodeURIComponent(ch.ct) : "") + (ch.cs ? "&cs=" + encodeURIComponent(ch.cs) : "");
+    }
+    /** Шкала эфира: текущая передача (без программы — последний час). */
+    function liveLine(ch) {
+        var nn = nowNext(ch), t = nowMin();
+        return nn.cur ? { ts: nn.cur[0], te: nn.cur[0] + nn.cur[1], live: 1 } : { ts: t - 60, te: t, live: 1 };
     }
 
     /* ------------------------------ Хранилище ------------------------------ */
@@ -427,8 +444,9 @@
             // Кнопка «перезапуск» в эфире не нужна — на её месте ★ избранное.
             "button:restart:icon": isFav(ch) ? "star" : "star-border",
             "button:restart:action": "interaction:commit:message:fav." + i,
-            "button:rewind:display": "false",
-            "button:forward:display": "false",
+            // Перемотка в эфире — только у каналов с архивом (через наш видеоплагин).
+            "button:rewind:display": canSeek(ch) ? "true" : "false",
+            "button:forward:display": canSeek(ch) ? "true" : "false",
             "button:play_pause:display": "true"
         };
         if (logo) { p["info:image"] = logo; p["info:size"] = "small"; p["info:round"] = "false"; }
@@ -447,7 +465,7 @@
             // В фокусе — программа канала в колонке справа (как в Android-версии).
             selection: { action: "interaction:commit", data: { a: "sel", i: i } }
         };
-        setPlay(it, ch.u, ch);
+        setPlay(it, ch.u, ch, liveLine(ch));
         if (isExt(ch) && playerMode() !== "ext") it.title += " {ico:msx-white-soft:open-in-new}";
         if (!logo) it.icon = "live-tv";
         if (nn.cur) it.progress = Math.max(0, Math.min(1, (t - nn.cur[0]) / nn.cur[1]));
@@ -596,11 +614,11 @@
                         extensionIcon: live ? "msx-red:fiber-manual-record" : rec ? "history" : p[0] > t ? "schedule" : "blank"
                     };
                     if (live) {
-                        setPlay(it, ch.u, ch);
+                        setPlay(it, ch.u, ch, liveLine(ch));
                         it.playerLabel = esc(ch.n);
                         it.properties = liveProps(ch, i);
                     } else if (rec) {
-                        setPlay(it, archiveUrl(ch, p[0], p[1]), ch);
+                        setPlay(it, archiveUrl(ch, p[0], p[1]), ch, { ts: p[0], te: p[0] + p[1] });
                         it.playerLabel = esc(ch.n) + " — " + esc(p[2]);
                         it.properties = archiveProps(ch, i, p);
                     } else if (p[0] > t) {
@@ -1106,7 +1124,7 @@
                         return callback(hiddenChannelsContent());
                     case "about":
                         return callback(aboutContent());
-                    /*DEV*/case "dev": return callback({ type: "list", headline: "DEV", cache: false, template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:plugin:" + HLS_PLUGIN + encodeURIComponent("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8") + clockParam(), properties: liveProps({ n: "Тест", u: "test", g: 0 }, 0) }] });/*DEV*/
+                    /*DEV*/case "dev": return callback({ type: "list", headline: "DEV", cache: false, template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:plugin:" + HLS_PLUGIN + encodeURIComponent("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8") + clockParam() + "&tl=1&live=1&ts=" + (nowMin() - 30) * 60 + "&te=" + (nowMin() + 30) * 60 + "&lu=" + encodeURIComponent("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"), properties: (function (p) { p["button:rewind:display"] = "true"; p["button:forward:display"] = "true"; return p; })(liveProps({ n: "Тест", u: "test", g: 0 }, 0)) }] });/*DEV*/
                 }
             } catch (e) {
                 return callback(errorContent("Ошибка: " + e.message));
