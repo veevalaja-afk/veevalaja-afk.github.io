@@ -918,7 +918,10 @@
         http(v, 40000, function (err, text) {
             if (err || !/#EXTINF/i.test(text || "")) return warn("Не удалось загрузить плейлист: " + (err || "это не M3U"));
             list = playlists();
-            pl = { id: newId(), name: "Плейлист " + (list.length + 1), url: v };
+            // Разовый перенос (сервер провайдера не даёт браузеру читать плейлист): список пришёл
+            // с компьютера, а в служебных строках — название и настоящая ссылка для обновлений.
+            var srcName = /^#PLAYLIST:(.+)$/m.exec(text), srcUrl = /^#X-SOURCE-URL:(\S+)/m.exec(text);
+            pl = { id: newId(), name: srcName ? srcName[1].replace(/\s+$/, "") : "Плейлист " + (list.length + 1), url: srcUrl ? srcUrl[1] : v };
             list.push(pl);
             savePlaylists(list);
             Store.set("cur", pl.id);
