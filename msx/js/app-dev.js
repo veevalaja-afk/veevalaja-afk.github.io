@@ -523,7 +523,7 @@
                 headline: "IPTV Player", extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
                     { icon: "add", label: "Добавить плейлист", data: req("kbd.add") },
                     { icon: "help-outline", label: "О программе", data: req("about") },
-                    /*DEV*/{ icon: "bug-report", label: "DEV: тест", data: req("dev") }, { icon: "settings", label: "DEV: настройки", data: req("settings") }/*DEV*/
+                    /*DEV*/{ icon: "bug-report", label: "DEV: тест", data: req("dev") }, { icon: "settings", label: "DEV: настройки", data: req("settings") }, { icon: "playlist-add", label: "DEV: тестовый плейлист", action: "interaction:commit", data: { a: "devpl" } }/*DEV*/
                 ]
             };
         }
@@ -919,6 +919,7 @@
                 ok(on ? "Добавлено в избранное" : "Убрано из избранного");
                 act("reload:menu");
                 break;
+            /*DEV*/case "devpl": KB.mode = "add"; KB.val = "http://iptv-org.github.io/iptv/countries/ru.m3u"; kbSubmit(); break;/*DEV*/
             case "favnum": // подтверждено: канал на номер n, бывший владелец номера — следующим
                 l = favSetNumber(d.i, d.n, d.o);
                 ok("«" + PL.channels[d.i].n + "» теперь № " + l + ", «" + PL.channels[d.o].n + "» — № " + (l + 1));
