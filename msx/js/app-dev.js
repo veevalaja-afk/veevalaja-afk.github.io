@@ -919,7 +919,7 @@
                 ok(on ? "Добавлено в избранное" : "Убрано из избранного");
                 act("reload:menu");
                 break;
-            /*DEV*/case "devpl": KB.mode = "add"; KB.val = "http://iptv-org.github.io/iptv/countries/ru.m3u"; kbSubmit(); break;/*DEV*/
+            /*DEV*/case "devpl": KB.mode = "add"; KB.val = "https://iptv-org.github.io/iptv/countries/ru.m3u"; kbSubmit(); break;/*DEV*/
             case "favnum": // подтверждено: канал на номер n, бывший владелец номера — следующим
                 l = favSetNumber(d.i, d.n, d.o);
                 ok("«" + PL.channels[d.i].n + "» теперь № " + l + ", «" + PL.channels[d.o].n + "» — № " + (l + 1));
@@ -1078,7 +1078,7 @@
                     case "kbd":
                         kbStart(parts.slice(1).join("."));
                         return callback(kbContent());
-                    /*DEV*/case "devpl": KB.mode = "add"; KB.val = "http://iptv-org.github.io/iptv/countries/ru.m3u"; kbSubmit(); return callback({ type: "list", headline: "Загрузка…", items: [] });/*DEV*/
+                    /*DEV*/case "devpl": KB.mode = "add"; KB.val = "https://iptv-org.github.io/iptv/countries/ru.m3u"; kbSubmit(); return callback({ type: "list", headline: "Загрузка…", items: [] });/*DEV*/
                     case "favedit":
                         return withPlaylist(favEditContent);
                     case "favok":
