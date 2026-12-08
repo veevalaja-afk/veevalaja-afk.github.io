@@ -70,6 +70,11 @@
         return "&tl=1&ts=" + ts * 60 + "&te=" + tl.te * 60 + (tl.live ? "&live=1" : "") +
             "&lu=" + encodeURIComponent(ch.u) + (ch.ct ? "&ct=" + encodeURIComponent(ch.ct) : "") + (ch.cs ? "&cs=" + encodeURIComponent(ch.cs) : "");
     }
+    /** ⏪ ⏩ — шаг 1 минута (у MSX по умолчанию ~10 секунд). Нажатия подряд складываются, поток перезапускается один раз. */
+    function seekButtons(p) {
+        p["button:rewind:icon"] = "fast-rewind"; p["button:rewind:action"] = "player:seek:-60";
+        p["button:forward:icon"] = "fast-forward"; p["button:forward:action"] = "player:seek:+60";
+    }
     /** Шкала эфира: текущая передача (без программы — последний час). */
     function liveLine(ch) {
         var nn = nowNext(ch), t = nowMin();
@@ -449,6 +454,7 @@
             "button:forward:display": canSeek(ch) ? "true" : "false",
             "button:play_pause:display": "true"
         };
+        seekButtons(p);
         if (logo) { p["info:image"] = logo; p["info:size"] = "small"; p["info:round"] = "false"; }
         return p;
     }
@@ -653,6 +659,7 @@
             "button:content:action": "panel:" + req("epg." + i + "." + dayOf(p[0])),
             "button:play_pause:display": "true"
         };
+        seekButtons(r);
         if (logo) { r["info:image"] = logo; r["info:size"] = "small"; r["info:round"] = "false"; }
         return r;
     }
@@ -1124,7 +1131,7 @@
                         return callback(hiddenChannelsContent());
                     case "about":
                         return callback(aboutContent());
-                    /*DEV*/case "dev": return callback({ type: "list", headline: "DEV", cache: false, template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:plugin:" + HLS_PLUGIN + encodeURIComponent("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8") + clockParam() + "&tl=1&live=1&ts=" + (nowMin() - 30) * 60 + "&te=" + (nowMin() + 30) * 60 + "&lu=" + encodeURIComponent("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"), properties: (function (p) { p["button:rewind:display"] = "true"; p["button:forward:display"] = "true"; return p; })(liveProps({ n: "Тест", u: "test", g: 0 }, 0)) }, { title: "seek −5 мин", action: "player:seek:-300" }, { title: "seek +5 мин", action: "player:seek:+300" }, { title: "seek в конец", action: "player:seek:100%" }, { title: "player:rewind", action: "player:rewind" }] });/*DEV*/
+                    /*DEV*/case "dev": return callback({ type: "list", headline: "DEV", cache: false, template: { type: "button", layout: "0,0,6,1" }, items: [{ title: "Тестовое видео", action: "video:plugin:" + HLS_PLUGIN + encodeURIComponent("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8") + clockParam() + "&tl=1&live=1&ts=" + (nowMin() - 30) * 60 + "&te=" + (nowMin() + 30) * 60 + "&lu=" + encodeURIComponent("https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8"), properties: (function (p) { p["button:rewind:display"] = "true"; p["button:forward:display"] = "true"; seekButtons(p); return p; })(liveProps({ n: "Тест", u: "test", g: 0 }, 0)) }, { title: "seek −5 мин", action: "player:seek:-300" }, { title: "seek +5 мин", action: "player:seek:+300" }, { title: "seek в конец", action: "player:seek:100%" }, { title: "player:rewind", action: "player:rewind" }] });/*DEV*/
                 }
             } catch (e) {
                 return callback(errorContent("Ошибка: " + e.message));
