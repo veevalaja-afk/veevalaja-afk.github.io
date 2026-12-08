@@ -836,6 +836,11 @@
         else KB.val += k;
         act("update:content:kv", { text: kbShown() });
     }
+    /** Вернуться к списку избранного (backs шагов назад) и потом показать сообщение — иначе «назад» закроет само сообщение. */
+    function favBack(backs, msg) {
+        act("[" + (backs > 1 ? "back|" : "") + "back|reload:content]");
+        setTimeout(function () { ok(msg); }, 700);
+    }
     function favNumSubmit(i, n) {
         var ids, cnt, cur, other;
         if (!PL || !PL.channels[i]) return warn("Плейлист не загружен");
@@ -843,11 +848,10 @@
         if (cur < 0) return warn("Канала уже нет в избранном");
         if (!(n >= 1)) return warn("Введите номер от 1 до " + cnt);
         if (n > cnt) n = cnt + 1; // свободный номер за концом списка — канал просто встаёт последним
-        if (n === cur + 1 || (n > cnt && cur === cnt - 1)) { ok("Номер не изменился"); return act("[back|reload:content]"); }
+        if (n === cur + 1 || (n > cnt && cur === cnt - 1)) return favBack(1, "Номер не изменился");
         if (n > cnt) {
             n = favSetNumber(i, cnt, null);
-            ok("«" + PL.channels[i].n + "» теперь последний, № " + n);
-            return act("[back|reload:content]");
+            return favBack(1, "«" + PL.channels[i].n + "» теперь последний, № " + n);
         }
         other = ids[n - 1];
         act("content:" + req("favok." + i + "." + n + "." + other));
@@ -924,8 +928,7 @@
             /*DEV*/case "devpl": KB.mode = "add"; KB.val = "https://iptv-org.github.io/iptv/countries/ru.m3u"; kbSubmit(); break;/*DEV*/
             case "favnum": // подтверждено: канал на номер n, бывший владелец номера — следующим
                 l = favSetNumber(d.i, d.n, d.o);
-                ok("«" + PL.channels[d.i].n + "» теперь № " + l + ", «" + PL.channels[d.o].n + "» — № " + (l + 1));
-                act("[back|back|reload:content]");
+                favBack(2, "«" + PL.channels[d.i].n + "» теперь № " + l + ", «" + PL.channels[d.o].n + "» — № " + (l + 1));
                 break;
             case "favmove":
                 ch = PL.channels[d.i]; l = favs(); p = l.indexOf(ch.u);
