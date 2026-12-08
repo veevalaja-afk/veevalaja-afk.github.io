@@ -201,6 +201,27 @@
     function isFav(ch) { return favs().indexOf(ch.u) >= 0; }
     /** Каналы, которые всегда открываются в VLC (например, HEVC: в HLS.js у них нет картинки). */
     function isExt(ch) { return ANDROID && Store.get(per("ext"), []).indexOf(ch.u) >= 0; }
+    /** Избранное текущего плейлиста по порядку: индексы каналов (номер в избранном = позиция + 1). */
+    function favIds() {
+        var fl = favs(), r = [], i, x;
+        for (i = 0; i < fl.length; i++) { x = indexByUrl(fl[i]); if (x >= 0) r.push(x); }
+        return r;
+    }
+    /**
+     * Ставит канал i на номер n в избранном. Если номер занят каналом other — other встаёт сразу
+     * следующим (№ n+1), остальные сдвигаются, сохраняя порядок. Каналы, которых нет в плейлисте, — в конце.
+     */
+    function favSetNumber(i, n, other) {
+        var ids = favIds(), rest = [], fl = favs(), u = PL.channels[i].u, k, order;
+        for (k = 0; k < ids.length; k++) if (ids[k] !== i && ids[k] !== other) rest.push(ids[k]);
+        order = [i]; if (other != null && other >= 0 && other !== i) order.push(other);
+        n = Math.max(1, Math.min(n, rest.length + 1));
+        rest.splice.apply(rest, [n - 1, 0].concat(order));
+        for (k = 0; k < rest.length; k++) rest[k] = PL.channels[rest[k]].u;
+        for (k = 0; k < fl.length; k++) if (indexByUrl(fl[k]) < 0) rest.push(fl[k]);
+        Store.set(per("fav"), rest);
+        return n;
+    }
     function hiddenGroups() { return Store.get(per("hg"), []); }
     function hiddenChannels() { return Store.get(per("hc"), []); }
     function groupHidden(gi) { return hiddenGroups().indexOf(PL.groups[gi]) >= 0; }
@@ -652,12 +673,39 @@
             items: [
                 { icon: "folder", label: "Скрыть / показать категории", extensionLabel: hg ? "скрыто " + hg : "", action: "content:" + req("hidegroups") },
                 { icon: "visibility-off", label: "Скрытые каналы", extensionLabel: String(hc), action: "content:" + req("hiddench") },
+                { icon: "star", label: "Редактировать избранное", extensionLabel: PL ? String(favIds().length) : "", action: "content:" + req("favedit") },
                 { id: "clock", icon: "schedule", label: "Часы на экране плеера", extensionLabel: clockOn() ? "вкл" : "выкл", action: "interaction:commit", data: { a: "clock" } },
                 { id: "clockpos", icon: "open-with", label: "Где показывать часы", extensionLabel: CLOCK_NAMES[clockPos()], action: "interaction:commit", data: { a: "clockpos" } },
                 { id: "player", icon: "smart-display", label: "Видеоплеер", extensionLabel: PLAYER_NAMES[playerMode()], action: "interaction:commit", data: { a: "player" } },
                 { icon: "refresh", label: "Обновить плейлист", action: "interaction:commit", data: { a: "plreload" } },
                 { icon: "event-note", label: "Обновить программу передач", action: "interaction:commit", data: { a: "epgreload" } },
                 { icon: "help-outline", label: "О программе", action: "content:" + req("about") }
+            ]
+        };
+    }
+    /** Настройки → Редактировать избранное: OK на канале — ввести новый номер. */
+    function favEditContent() {
+        var ids = favIds(), items = [], k, ch;
+        for (k = 0; k < ids.length; k++) {
+            ch = PL.channels[ids[k]];
+            items.push({
+                label: "{col:msx-white-soft}" + (k + 1) + ".{col} " + esc(ch.n), extensionIcon: "dialpad",
+                action: "content:" + req("kbd.favnum." + ids[k])
+            });
+        }
+        if (!items.length) items.push({ icon: "info", label: "Избранное пусто: в программе канала или кнопкой ★ в плеере — «В избранное»", action: "back" });
+        return { type: "list", headline: "Избранное: OK — задать номер", extension: CLOCK, cache: false, template: { type: "control", layout: "0,0,12,1" }, items: items };
+    }
+    /** Номер занят — спросить, ставить ли. */
+    function favConfirmContent(i, n, other) {
+        var a = esc(PL.channels[i].n), b = esc(PL.channels[other].n);
+        return {
+            type: "list", headline: "Номер " + n + " занят", extension: CLOCK, cache: false,
+            template: { type: "control", layout: "0,0,12,1" },
+            items: [
+                { type: "space", layout: "0,0,12,2", text: "Под номером " + n + " сейчас «" + b + "».{br}Поставить «" + a + "» на № " + n + ", а «" + b + "» — следующим (№ " + (n + 1) + ")?" },
+                { layout: "0,2,12,1", icon: "done", label: "Да, поставить на № " + n, action: "interaction:commit", data: { a: "favnum", i: i, n: n, o: other } },
+                { layout: "0,3,12,1", icon: "close", label: "Отмена — ввести другой номер", action: "interaction:commit", data: { a: "favcancel" } }
             ]
         };
     }
@@ -692,7 +740,7 @@
                         "{ico:menu} Меню слева: избранное, все каналы, категории, поиск, плейлисты, настройки.{br}",
                         "{ico:live-tv} OK на канале — смотреть. В плеере: OK — панель, ⏮ ⏭ — соседние каналы,{br}",
                         "{ico:event-note} кнопка «программа» в панели — передачи по дням: ● эфир, {ico:history} запись, {ico:schedule} будущая.{br}",
-                        "{ico:star} Избранное — кнопка ★ в панели плеера или в программе канала; там же скрытие канала. Категории скрываются в настройках.{br}",
+                        "{ico:star} Избранное — кнопка ★ в панели плеера или в программе канала; номера — Настройки → «Редактировать избранное». Категории скрываются в настройках.{br}",
                         "{ico:list} Кнопка ☰ в панели плеера — список каналов поверх идущего канала, «Назад» его скрывает. «Назад» в плеере — выйти и остановить.{br}",
                         "{ico:playlist-play} Плейлистов может быть несколько: «Плейлисты» → «Добавить», ссылка вводится с пульта.{br}{br}",
                         "Программа передач: epg.one, обновляется каждые 3 часа."
@@ -714,23 +762,49 @@
         var parts = mode.split("."), pl;
         // Перерисовка клавиатуры (⇧, язык) идёт через reload:content — введённое не сбрасываем.
         if (KB.keep) { KB.keep = false; return; }
-        KB.mode = parts[0]; KB.id = parts[1] || ""; KB.shift = false; KB.focus = null;
+        KB.mode = parts[0]; KB.id = parts[1] || ""; KB.shift = false; KB.focus = null; KB.confirm = null;
         pl = KB.id ? playlistById(KB.id) : null;
         if (KB.mode === "name") { KB.val = pl ? pl.name : ""; KB.lang = "ru"; }
         else if (KB.mode === "url") { KB.val = pl ? pl.url : ""; KB.lang = "en"; }
         else if (KB.mode === "search") { KB.val = ""; KB.lang = "ru"; }
+        else if (KB.mode === "favnum") { KB.val = ""; KB.lang = "en"; }
         else { KB.val = "http://"; KB.lang = "en"; }
     }
     function kbTitle() {
         return KB.mode === "add" ? "Новый плейлист: ссылка M3U" : KB.mode === "name" ? "Название плейлиста"
-            : KB.mode === "url" ? "Ссылка на плейлист" : "Поиск канала";
+            : KB.mode === "url" ? "Ссылка на плейлист"
+            : KB.mode === "favnum" ? favNumTitle() : "Поиск канала";
+    }
+    function favNumTitle() {
+        var i = parseInt(KB.id, 10), ch = PL && PL.channels[i], p = ch ? favIds().indexOf(i) : -1;
+        return ch ? "Номер в избранном для «" + esc(ch.n) + "» (сейчас " + (p + 1) + ")" : "Номер в избранном";
     }
     function kbShown() {
         var v = KB.val, max = 64;
         if (v.length > max) v = "…" + v.substring(v.length - max + 1);
         return "{col:msx-white}" + esc(v) + "{col}{txt:msx-white-soft:▏}";
     }
+    /** Цифровая клавиатура для номера канала. */
+    function kbNumContent() {
+        var items = [], d, c;
+        items.push({ id: "kv", type: "space", layout: "3,0,6,1", color: "msx-black-soft", text: kbShown() });
+        for (d = 0; d < 10; d++) {
+            c = d < 9 ? String(d + 1) : "0";
+            items.push({ id: "n" + c, type: "button", layout: (3 + (d < 9 ? d % 3 : 1) * 2) + "," + (1 + (d < 9 ? Math.floor(d / 3) : 3)) + ",2,1",
+                label: c, action: "interaction:commit", data: { k: c, f: "n" + c } });
+        }
+        items.push({ id: "kback", type: "button", layout: "3,4,2,1", icon: "backspace", action: "interaction:commit", data: { k: "bs", f: "kback" } });
+        items.push({ id: "kok", type: "button", layout: "7,4,2,1", label: "Готово", action: "interaction:commit", data: { k: "ok", f: "kok" } });
+        items[1].focus = true;
+        return { type: "pages", headline: kbTitle(), extension: CLOCK, cache: false, reuse: false, restore: false, pages: [{ items: items }] };
+    }
     function kbContent() {
+        if (KB.mode === "favnum" && KB.confirm) {
+            var c = favConfirmContent(KB.confirm.i, KB.confirm.n, KB.confirm.o);
+            c.reuse = false; c.restore = false;
+            return c;
+        }
+        if (KB.mode === "favnum") return kbNumContent();
         var rows = LAYOUTS[KB.lang], items = [], y, x, c, id, urlMode = KB.mode === "add" || KB.mode === "url";
         items.push({ id: "kv", type: "space", layout: "0,0,12,1", color: "msx-black-soft", text: kbShown() });
         for (y = 0; y < 4; y++) for (x = 0; x < 12; x++) {
@@ -761,8 +835,31 @@
         else if (k === "clr") KB.val = "";
         else if (k === "http") { if (!/^https?:\/\//i.test(KB.val)) KB.val = "http://" + KB.val; }
         else if (k === "dot") KB.val += ".";
+        else if (KB.mode === "favnum" && KB.val.length >= 4) return;
         else KB.val += k;
         act("update:content:kv", { text: kbShown() });
+    }
+    /** Вернуться к списку избранного (backs шагов назад) и потом показать сообщение — иначе «назад» закроет само сообщение. */
+    function favBack(backs, msg) {
+        act(backs > 1 ? "[back|back|reload:content]" : "[back|reload:content]");
+        setTimeout(function () { ok(msg); }, 700);
+    }
+    function favNumSubmit(i, n) {
+        var ids, cnt, cur, other;
+        if (!PL || !PL.channels[i]) return warn("Плейлист не загружен");
+        ids = favIds(); cnt = ids.length; cur = ids.indexOf(i);
+        if (cur < 0) return warn("Канала уже нет в избранном");
+        if (!(n >= 1)) return warn("Введите номер от 1 до " + cnt);
+        if (n > cnt) n = cnt + 1; // свободный номер за концом списка — канал просто встаёт последним
+        if (n === cur + 1 || (n > cnt && cur === cnt - 1)) return favBack(1, "Номер не изменился");
+        if (n > cnt) {
+            n = favSetNumber(i, cnt, null);
+            return favBack(1, "«" + PL.channels[i].n + "» теперь последний, № " + n);
+        }
+        other = ids[n - 1];
+        // Номер занят — спрашиваем на месте клавиатуры (страница та же, «назад» потом ведёт сразу к списку).
+        KB.confirm = { i: i, n: n, o: other }; KB.keep = true;
+        act("reload:content");
     }
     function newId() { return "p" + new Date().getTime().toString(36); }
     function kbSubmit() {
@@ -772,6 +869,7 @@
             lastQuery = v;
             return act("content:" + req("list.search"));
         }
+        if (KB.mode === "favnum") return favNumSubmit(parseInt(KB.id, 10), parseInt(v, 10));
         if (KB.mode === "name") {
             if (!v) return warn("Название не может быть пустым");
             list = playlists();
@@ -830,6 +928,15 @@
                 else act("update:panel:fav", { icon: on ? "star" : "star-border", label: on ? "Убрать из избранного" : "Добавить в избранное" });
                 ok(on ? "Добавлено в избранное" : "Убрано из избранного");
                 act("reload:menu");
+                break;
+            case "favcancel":
+                KB.confirm = null; KB.val = ""; KB.keep = true;
+                act("reload:content");
+                break;
+            case "favnum": // подтверждено: канал на номер n, бывший владелец номера — следующим
+                l = favSetNumber(d.i, d.n, d.o);
+                KB.confirm = null;
+                favBack(1, "«" + PL.channels[d.i].n + "» теперь № " + l + ", «" + PL.channels[d.o].n + "» — № " + (l + 1));
                 break;
             case "favmove":
                 ch = PL.channels[d.i]; l = favs(); p = l.indexOf(ch.u);
@@ -984,6 +1091,8 @@
                     case "kbd":
                         kbStart(parts.slice(1).join("."));
                         return callback(kbContent());
+                    case "favedit":
+                        return withPlaylist(favEditContent);
                     case "settings":
                         return callback(settingsContent());
                     case "hidegroups":
