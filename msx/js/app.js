@@ -544,7 +544,7 @@
         var list = playlists(), cur = playlistById(currentId()), m = [], i, cnt = {}, vis, hg, f;
         if (!cur) {
             return {
-                headline: "IPTV Player", extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
+                logo: BASE + "img/logo.png", logoSize: "large", headline: "IPTV Player", extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
                     { icon: "add", label: "Добавить плейлист", data: req("kbd.add") },
                     { icon: "help-outline", label: "О программе", data: req("about") }
                 ]
@@ -565,7 +565,7 @@
         m.push({ icon: "playlist-play", label: "Плейлисты", extensionLabel: esc(cur.name), data: req("pls") });
         m.push({ icon: "settings", label: "Настройки", data: req("settings") });
         if (!PL) m.unshift({ icon: "error", label: "Плейлист не загружен", data: errorContent(loadError || "нет связи") });
-        return { headline: esc(cur.name), extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: m };
+        return { logo: BASE + "img/logo.png", logoSize: "large", headline: esc(cur.name), extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: m };
     }
 
     function listContent(key) {

@@ -1,9 +1,9 @@
-﻿{
+{
     "name": "IPTV Player",
     "version": "1.0.0",
     "parameter": "menu:request:interaction:start@http://veeiptv.duckdns.org/msx/plugin.html",
     "launcher": {
-        "icon": "live-tv",
-        "color": "msx-black-soft"
+        "image": "http://veeiptv.duckdns.org/msx/img/logo-tile.png",
+        "color": "#000000"
     }
 }
