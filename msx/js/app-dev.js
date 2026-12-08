@@ -707,7 +707,7 @@
             items: [
                 { type: "space", layout: "0,0,12,2", text: "Под номером " + n + " сейчас «" + b + "».{br}Поставить «" + a + "» на № " + n + ", а «" + b + "» — следующим (№ " + (n + 1) + ")?" },
                 { layout: "0,2,12,1", icon: "done", label: "Да, поставить на № " + n, action: "interaction:commit", data: { a: "favnum", i: i, n: n, o: other } },
-                { layout: "0,3,12,1", icon: "close", label: "Отмена", action: "back" }
+                { layout: "0,3,12,1", icon: "close", label: "Отмена — ввести другой номер", action: "interaction:commit", data: { a: "favcancel" } }
             ]
         };
     }
@@ -764,7 +764,7 @@
         var parts = mode.split("."), pl;
         // Перерисовка клавиатуры (⇧, язык) идёт через reload:content — введённое не сбрасываем.
         if (KB.keep) { KB.keep = false; return; }
-        KB.mode = parts[0]; KB.id = parts[1] || ""; KB.shift = false; KB.focus = null;
+        KB.mode = parts[0]; KB.id = parts[1] || ""; KB.shift = false; KB.focus = null; KB.confirm = null;
         pl = KB.id ? playlistById(KB.id) : null;
         if (KB.mode === "name") { KB.val = pl ? pl.name : ""; KB.lang = "ru"; }
         else if (KB.mode === "url") { KB.val = pl ? pl.url : ""; KB.lang = "en"; }
@@ -801,6 +801,11 @@
         return { type: "pages", headline: kbTitle(), extension: CLOCK, cache: false, reuse: false, restore: false, pages: [{ items: items }] };
     }
     function kbContent() {
+        if (KB.mode === "favnum" && KB.confirm) {
+            var c = favConfirmContent(KB.confirm.i, KB.confirm.n, KB.confirm.o);
+            c.reuse = false; c.restore = false;
+            return c;
+        }
         if (KB.mode === "favnum") return kbNumContent();
         var rows = LAYOUTS[KB.lang], items = [], y, x, c, id, urlMode = KB.mode === "add" || KB.mode === "url";
         items.push({ id: "kv", type: "space", layout: "0,0,12,1", color: "msx-black-soft", text: kbShown() });
@@ -838,7 +843,7 @@
     }
     /** Вернуться к списку избранного (backs шагов назад) и потом показать сообщение — иначе «назад» закроет само сообщение. */
     function favBack(backs, msg) {
-        act("[" + (backs > 1 ? "back|" : "") + "back|reload:content]");
+        act(backs > 1 ? "[back|back|reload:content]" : "[back|reload:content]");
         setTimeout(function () { ok(msg); }, 700);
     }
     function favNumSubmit(i, n) {
@@ -854,7 +859,9 @@
             return favBack(1, "«" + PL.channels[i].n + "» теперь последний, № " + n);
         }
         other = ids[n - 1];
-        act("content:" + req("favok." + i + "." + n + "." + other));
+        // Номер занят — спрашиваем на месте клавиатуры (страница та же, «назад» потом ведёт сразу к списку).
+        KB.confirm = { i: i, n: n, o: other }; KB.keep = true;
+        act("reload:content");
     }
     function newId() { return "p" + new Date().getTime().toString(36); }
     function kbSubmit() {
@@ -926,9 +933,14 @@
                 break;
             /*DEV*/case "devfav": l = visible().slice(0, 6); for (i = 0; i < l.length; i++) l[i] = PL.channels[l[i]].u; Store.set(per("fav"), l); act("reload:content"); break;/*DEV*/
             /*DEV*/case "devpl": KB.mode = "add"; KB.val = "https://iptv-org.github.io/iptv/countries/ru.m3u"; kbSubmit(); break;/*DEV*/
+            case "favcancel":
+                KB.confirm = null; KB.val = ""; KB.keep = true;
+                act("reload:content");
+                break;
             case "favnum": // подтверждено: канал на номер n, бывший владелец номера — следующим
                 l = favSetNumber(d.i, d.n, d.o);
-                favBack(2, "«" + PL.channels[d.i].n + "» теперь № " + l + ", «" + PL.channels[d.o].n + "» — № " + (l + 1));
+                KB.confirm = null;
+                favBack(1, "«" + PL.channels[d.i].n + "» теперь № " + l + ", «" + PL.channels[d.o].n + "» — № " + (l + 1));
                 break;
             case "favmove":
                 ch = PL.channels[d.i]; l = favs(); p = l.indexOf(ch.u);
@@ -1086,8 +1098,6 @@
                     /*DEV*/case "devpl": KB.mode = "add"; KB.val = "https://iptv-org.github.io/iptv/countries/ru.m3u"; kbSubmit(); return callback({ type: "list", headline: "Загрузка…", items: [] });/*DEV*/
                     case "favedit":
                         return withPlaylist(favEditContent);
-                    case "favok":
-                        return withPlaylist(function () { return favConfirmContent(parseInt(parts[1], 10), parseInt(parts[2], 10), parseInt(parts[3], 10)); });
                     case "settings":
                         return callback(settingsContent());
                     case "hidegroups":
