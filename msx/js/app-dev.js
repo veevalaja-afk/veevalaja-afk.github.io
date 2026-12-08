@@ -935,11 +935,13 @@
                 savePlaylists(list);
             }
             Store.set("cur", pl.id);
-            if (!Store.set("raw." + pl.id, text)) Store.del("raw." + pl.id);
-            if (favList.length) Store.set("fav." + pl.id, favList);
+            // Избранное — первым: кэш плейлиста большой и может упереться в лимит хранилища.
+            var favOk = !favList.length || Store.set("fav." + pl.id, favList);
+            // Не влез новый кэш — у уже добавленного плейлиста остаётся прежний (не пустой).
+            if (!Store.set("raw." + pl.id, text) && !found) Store.del("raw." + pl.id);
             setPlaylist(pl.id, text);
             ok((found ? "Плейлист обновлён: " : "Плейлист добавлен: ") + PL.channels.length + " каналов" +
-                (favList.length ? ", избранное: " + favList.length : "") + (found ? "" : ". Переименовать — в «Плейлисты»"));
+                (favList.length ? (favOk ? ", избранное: " + favList.length : ", избранное НЕ сохранено (нет места)") : "") + (found ? "" : ". Переименовать — в «Плейлисты»"));
             act("reload:menu");
         });
     }
