@@ -923,13 +923,23 @@
             // Разовый перенос (сервер провайдера не даёт браузеру читать плейлист): список пришёл
             // с компьютера, а в служебных строках — название и настоящая ссылка для обновлений.
             var srcName = /^#PLAYLIST:(.+)$/m.exec(text), srcUrl = /^#X-SOURCE-URL:(\S+)/m.exec(text);
-            pl = { id: newId(), name: srcName ? srcName[1].replace(/\s+$/, "") : "Плейлист " + (list.length + 1), url: srcUrl ? srcUrl[1] : v };
-            list.push(pl);
-            savePlaylists(list);
+            // #X-FAV:<ссылка канала> — избранное, перенесённое из другого плеера (по порядку).
+            var favRe = /^#X-FAV:(\S+)/mg, favList = [], m, found = null;
+            while ((m = favRe.exec(text))) favList.push(m[1]);
+            // Тот же источник уже добавлен — обновляем его, а не создаём копию.
+            if (srcUrl) for (i = 0; i < list.length; i++) if (list[i].url === srcUrl[1]) found = list[i];
+            if (found) pl = found;
+            else {
+                pl = { id: newId(), name: srcName ? srcName[1].replace(/\s+$/, "") : "Плейлист " + (list.length + 1), url: srcUrl ? srcUrl[1] : v };
+                list.push(pl);
+                savePlaylists(list);
+            }
             Store.set("cur", pl.id);
             if (!Store.set("raw." + pl.id, text)) Store.del("raw." + pl.id);
+            if (favList.length) Store.set("fav." + pl.id, favList);
             setPlaylist(pl.id, text);
-            ok("Плейлист добавлен: " + PL.channels.length + " каналов. Переименовать — в «Плейлисты»");
+            ok((found ? "Плейлист обновлён: " : "Плейлист добавлен: ") + PL.channels.length + " каналов" +
+                (favList.length ? ", избранное: " + favList.length : "") + (found ? "" : ". Переименовать — в «Плейлисты»"));
             act("reload:menu");
         });
     }
