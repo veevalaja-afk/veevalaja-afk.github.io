@@ -1,0 +1,50 @@
+#EXTM3U
+#PLAYLIST:Эфирные
+# Бесплатные открытые трансляции (каналы и ссылки — из приложений RuTV и ERR Jupiter).
+# #X-ALT:<ссылка> — запасная линия канала: плеер переходит на неё, если основная не работает.
+# Другие плееры эти строки пропускают и берут основную ссылку.
+#EXTINF:-1 tvg-id="146" group-title="Россия",Первый канал
+#X-ALT:https://streaming.thestream.cyou/live/210.m3u8
+#X-ALT:https://bl.rutube.ru/livestream/c58f502c7bb34a8fcdd976b221fca292/index.m3u8?s=kjczea3LJ4f6dICJTa2x7w&e=2088008133&scheme=https
+https://stream8.cinerama.uz/1214/tracks-v1a1/mono.m3u8
+#EXTINF:-1 tvg-id="711" group-title="Россия",Россия 1
+https://stream.smotrim.ru/hls2/russia_hd/playlist_6.m3u8
+#EXTINF:-1 tvg-id="1683" group-title="Россия",Россия 24
+#X-ALT:https://bl.rutube.ru/livestream/ad6ba2e9e587406b29978b861b7b7dd1/index.m3u8?s=VMiCZf-Ac9KBbV-JBhQt4A&e=2088007387&scheme=https
+https://stream.smotrim.ru/hls2/russia24nl_smotrim/playlist_5.m3u8
+#EXTINF:-1 tvg-id="162" group-title="Россия",НТВ
+#X-ALT:https://bl.rutube.ru/livestream/c37cd74192c6bc3d6cd6077c0c4fd686/index.m3u8?e=2077050299&s=HSWg81JrQ3OqmwuWkEIDAQ&scheme=https
+https://cdn.ntv.ru/ntv0/playlist.m3u8
+#EXTINF:-1 group-title="Россия",НТВ +1
+https://cdn.ntv.ru/ntv1/playlist.m3u8
+#EXTINF:-1 tvg-id="405" group-title="Россия",Звезда
+#X-ALT:https://bl.rutube.ru/livestream/5ab908fccfac5bb43ef2b1e4182256b0/index.m3u8?s=1WjdTzwlGclEXuEYfVPg8Q&e=2088009509&scheme=https
+https://tvzvezda.bonus-tv.ru/cdn/tvzvezda/playlist.m3u8
+#EXTINF:-1 tvg-id="2078" group-title="Россия",МИР 24
+#X-ALT:https://stream8.cinerama.uz/1219/tracks-v1a1/mono.m3u8
+http://hls.mirtv.cdnvideo.ru/mirtv-parampublish/mir24_2500/playlist.m3u8
+#EXTINF:-1 tvg-id="743" group-title="Россия",РБК ТВ
+#X-ALT:https://online-video.rbc.ru/spb/rbctv_spb.m3u8
+#X-ALT:https://bl.rutube.ru/livestream/88f6485ee28d56daf13302ac6fe3d931/index.m3u8?s=LOVLzuO5Ki9Cb3cCPb9--Q&e=2088009512&scheme=https
+https://online-video.rbc.ru/online2/rbctv.m3u8
+#EXTINF:-1 tvg-id="1000" group-title="Россия",ОТР
+https://bl.rutube.ru/livestream/faa934385b83f9e8a92f5484defae5fa/index.m3u8?s=P1uqQd0Jt9vTwq8j8A8CfA&e=2088085574&scheme=https
+#EXTINF:-1 tvg-id="1322" group-title="Россия",СТС Love
+https://bl.rutube.ru/livestream/32dc45cf878497abe1c9695e228f039b/index.m3u8?s=YEsKvf655N2vrMKXELBPEg&e=2088085578&scheme=https
+#EXTINF:-1 tvg-id="2288" group-title="Россия",Суббота!
+https://bl.rutube.ru/livestream/310744c10a5809da38aa445c952976da/index.m3u8?s=ZjZAHr831h_oQY51wq0yBw&e=2088085582&scheme=https
+#EXTINF:-1 tvg-id="1598" group-title="Россия",ЧЕ
+https://bl.rutube.ru/livestream/5bbff90167d1b1d88fda92376ec7a651/index.m3u8?s=zeuhVGL_dE1LRE0o5mKLkw&e=2088085585&scheme=https
+#EXTINF:-1 tvg-id="2271" group-title="Россия",Известия
+#X-ALT:https://bl.rutube.ru/livestream/3c47861a8b4b51639e41be092053b966/index.m3u8?s=K1dT2AoPuAYqJZkZmqT1Xg&e=2088085589&scheme=https
+http://igi-hls.cdnvideo.ru/igi/igi_tcode/playlist.m3u8
+#EXTINF:-1 tvg-id="13" group-title="Россия",Соловьёв LIVE
+https://bl.rutube.ru/livestream/c9b87c0b00cfff9b37f95b9c8e4eed42/index.m3u8?s=mEvr0wyyCafUj5ubPKiTng&e=2088085592&scheme=https
+#EXTINF:-1 tvg-id="187" group-title="Россия",Россия К
+https://stream.smotrim.ru/hls2/russia_k/playlist_5.m3u8
+#EXTINF:-1 tvg-id="3367" group-title="Эстония",ETV
+https://live.err.ee/live/etv.m3u8
+#EXTINF:-1 tvg-id="3368" group-title="Эстония",ETV2
+https://live.err.ee/live/etv2.m3u8
+#EXTINF:-1 tvg-id="5343" group-title="Эстония",ETV+
+https://live.err.ee/live/etvpluss.m3u8

@@ -55,7 +55,9 @@
     function setPlay(it, url, ch, tl) {
         var m = playerMode();
         if (m === "ext" || (ch && isExt(ch))) return extLaunch(it, url);
-        it.action = m === "hls" ? "video:plugin:" + HLS_PLUGIN + encodeURIComponent(url) + clockParam() + (tl ? seekParam(ch, tl) : "") : "video:" + url;
+        it.action = m === "hls" ? "video:plugin:" + HLS_PLUGIN + encodeURIComponent(url) + clockParam() + (tl ? seekParam(ch, tl) : "") +
+            // Запасные линии эфира: видеоплагин переключается на них сам, если основная не работает.
+            (ch && ch.x && url === ch.u ? "&alt=" + encodeURIComponent(ch.x.join(" ")) : "") : "video:" + url;
         return it;
     }
     /** Можно ли перематывать: канал с архивом и наш видеоплагин (он перезапускает поток с нужного момента). */
@@ -105,6 +107,22 @@
         return null;
     }
     function per(key) { return key + "." + currentId(); }
+    /**
+     * Встроенный плейлист «Эфирные» — бесплатные открытые трансляции (как в RuTV, плюс ETV/ETV2/ETV+)
+     * с этого же сайта. Добавляется один раз сам; удалённый не возвращается. Запуск с ?efir
+     * (стартовый адрес veeiptv.duckdns.org/efir) — сразу открывает его.
+     */
+    var EFIR = { id: "efir", name: "Эфирные", url: BASE.replace(/msx\/$/, "") + "efir/efir.m3u" };
+    var EFIR_START = /[?&]efir(=|&|$)/.test(window.location.search);
+    function ensureEfir() {
+        var list = playlists();
+        if (!playlistById(EFIR.id) && (EFIR_START || !Store.get("efir.added", false))) {
+            list.push({ id: EFIR.id, name: EFIR.name, url: EFIR.url });
+            savePlaylists(list);
+        }
+        Store.set("efir.added", true);
+        if (EFIR_START) Store.set("cur", EFIR.id);
+    }
 
     /* -------------------------------- Сеть -------------------------------- */
     function http(url, timeout, cb) {
@@ -151,7 +169,7 @@
     }
     function parseM3u(text) {
         var lines = text.replace(/^﻿/, "").split(/\r?\n/), out = [], groups = [], seen = {};
-        var head = {}, a = {}, title = null, grp = null, i, line, c, url, name, g, days, v;
+        var head = {}, a = {}, title = null, grp = null, alt = [], i, line, c, url, name, g, days, v;
         function attr(k) { var x = a[k] != null && a[k] !== "" ? a[k] : head[k]; return x != null && x !== "" ? x : null; }
         for (i = 0; i < lines.length; i++) {
             line = lines[i].replace(/^\s+|\s+$/g, "");
@@ -164,6 +182,8 @@
                 continue;
             }
             if (/^#EXTGRP:/i.test(line)) { grp = line.substring(8).replace(/^\s+|\s+$/g, "") || null; continue; }
+            // #X-ALT:<ссылка> — запасная линия канала (плейлист «Эфирные»).
+            if (/^#X-ALT:/i.test(line)) { if (line.length > 7) alt.push(line.substring(7).replace(/^\s+|\s+$/g, "")); continue; }
             if (line.charAt(0) === "#") continue;
             url = line.split("|")[0].replace(/^\s+|\s+$/g, "");
             if (url) {
@@ -174,10 +194,11 @@
                 if (!seen.hasOwnProperty(g)) { seen[g] = groups.length; groups.push(g); }
                 out.push({
                     n: name, u: url, g: seen[g], l: a["tvg-logo"] || null, t: a["tvg-id"] || null,
-                    a: days, ct: (attr("catchup") || "").toLowerCase() || null, cs: attr("catchup-source")
+                    a: days, ct: (attr("catchup") || "").toLowerCase() || null, cs: attr("catchup-source"),
+                    x: alt.length ? alt : null
                 });
             }
-            a = {}; title = null; grp = null;
+            a = {}; title = null; grp = null; alt = [];
         }
         return { channels: out, groups: groups };
     }
@@ -1102,10 +1123,13 @@
             try {
                 switch (kind) {
                     case "init":
+                        ensureEfir();
                         // Старые плитки «content:request:interaction:init@…/test.html» — открываем плеер.
                         act("menu:" + req("start"));
                         return callback({ type: "list", headline: "IPTV Player", items: [] });
                     case "start": // запуск из плитки: сразу меню (ссылки reference старые MSX не раскрывают)
+                        ensureEfir();
+                        return withPlaylist(menu);
                     case "menu":
                         return withPlaylist(menu);
                     case "list":

@@ -27,7 +27,7 @@ jobs:
       - name: Сборка сайта
         run: |
           mkdir -p _site
-          cp -r msx diag _site/
+          cp -r msx diag efir _site/
           cp CNAME README.md _site/ 2>/dev/null || true
           touch _site/.nojekyll
       - name: Программа передач (epg.one)

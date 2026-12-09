@@ -4,12 +4,16 @@
  * 2) Если браузер телевизора не принимает кодек через MSE (нет картинки или ошибка кодека) —
  *    автоматически переключаемся на встроенный HLS-плеер телевизора (<video src>), который
  *    использует аппаратные декодеры (на Hisense VIDAA он обычно умеет HEVC и AC-3).
- * Параметры: ?url=<поток>&e=auto|native
+ * 3) &alt=<ссылка ссылка …> — запасные линии эфира (через пробел): основная не работает ни в HLS.js,
+ *    ни во встроенном плеере, или не запустилась за 25 с — переходим на следующую.
+ *    Ссылки RuTube и НТВ (без CORS для браузера) сразу открываем встроенным плеером.
+ * Параметры: ?url=<поток>&e=auto|native&alt=…
  */
 function IptvVideo() {
     var player = null, hls = null, url = "", engine = "", started = false, ended = false;
     var hasVideo = false, mediaRecovered = false, netRetries = 0, picTimer = null, nativeTried = false;
     var audioDropped = false, retriedHls = false;
+    var lines = [], lineIdx = 0, lineTimer = null, forceNative = false;
 
     var codecInfo = "", statusTimer = null;
 
@@ -128,6 +132,7 @@ function IptvVideo() {
     function onContinue() { TVXVideoPlugin.stopLoading(); }
     function onReady() {
         if (!player) return;
+        clearLineTimer();
         if (!started) {
             started = true;
             log("ready (" + engine + ")");
@@ -153,6 +158,7 @@ function IptvVideo() {
             startHls();
             return;
         }
+        if (nextLine("ошибка " + code)) return;
         TVXVideoPlugin.stopLoading();
         TVXVideoPlugin.error(code === 3 || code === 4
             ? "Телевизор не может воспроизвести формат этого канала (код " + code + ")"
@@ -169,6 +175,35 @@ function IptvVideo() {
     }
     function destroyHls() {
         if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
+    }
+    /** Без CORS для браузера (RuTube, НТВ) hls.js не загрузит поток — такие линии сразу во встроенный плеер. */
+    function needsNative(u) { return /^https?:\/\/([^\/]*\.)?(rutube|ntv)\.ru\//i.test(u); }
+    function clearLineTimer() { if (lineTimer) { clearTimeout(lineTimer); lineTimer = null; } }
+    /** Запуск текущей линии; не пошло видео за 25 с — следующая линия. */
+    function startLine() {
+        url = lines[lineIdx];
+        hasVideo = false; mediaRecovered = false; netRetries = 0; nativeTried = false;
+        audioDropped = false; retriedHls = false; codecInfo = "";
+        clearLineTimer();
+        if (lines.length > 1) lineTimer = setTimeout(function () {
+            lineTimer = null;
+            if (player && !(player.currentTime > 0)) nextLine("нет ответа 25 с");
+        }, 25000);
+        TVXVideoPlugin.startLoading();
+        if (!forceNative && !needsNative(url) && window.Hls && Hls.isSupported()) startHls();
+        else startNative();
+    }
+    /** Следующая запасная линия. false — линий больше нет. */
+    function nextLine(reason) {
+        if (lineIdx + 1 >= lines.length) { clearLineTimer(); return false; }
+        log("линия " + (lineIdx + 1) + " не работает (" + reason + ")");
+        clearPic();
+        destroyHls();
+        try { player.removeAttribute("src"); player.load(); } catch (e) {}
+        lineIdx++;
+        status("Резервная линия " + (lineIdx + 1) + " из " + lines.length);
+        startLine();
+        return true;
     }
     function startNative() {
         engine = "native";
@@ -187,6 +222,7 @@ function IptvVideo() {
     function doFallback(reason) {
         clearPic();
         if (nativeTried) {
+            if (nextLine(reason)) return;
             TVXVideoPlugin.stopLoading();
             status("Не воспроизводится: " + reason + ". " + codecInfo + " " + mseInfo());
             TVXVideoPlugin.error("Канал не воспроизводится: " + reason);
@@ -261,12 +297,14 @@ function IptvVideo() {
         url = TVXServices.urlParams.get("url") || "";
         setupTimeline();
         if (!url) { TVXVideoPlugin.warn("Нет адреса потока"); return; }
-        TVXVideoPlugin.startLoading();
-        if (TVXServices.urlParams.get("e") !== "native" && window.Hls && Hls.isSupported()) startHls();
-        else startNative();
+        lines = [url].concat((TVXServices.urlParams.get("alt") || "").split(" ")).filter(function (u) { return !!u; });
+        lineIdx = 0;
+        forceNative = TVXServices.urlParams.get("e") === "native";
+        startLine();
     };
     this.dispose = function () {
         clearPic();
+        clearLineTimer();
         destroyHls();
         if (player) {
             player.removeEventListener("canplay", onReady);
