@@ -273,6 +273,12 @@ function IptvVideo() {
                 return;
             }
             if (!data.fatal) return;
+            // Плейлист потока не загрузился (404, нет CORS, таймаут) — startLoad() его не перезапрашивает:
+            // сразу дальше (встроенный плеер → запасная линия), а не ждём впустую.
+            if (d === E.MANIFEST_LOAD_ERROR || d === E.MANIFEST_LOAD_TIMEOUT || d === E.MANIFEST_PARSING_ERROR) {
+                fallback(d);
+                return;
+            }
             if (data.type === Hls.ErrorTypes.NETWORK_ERROR && netRetries < 3) {
                 netRetries++;
                 log("network error, retry " + netRetries);
