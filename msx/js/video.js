@@ -6,8 +6,9 @@
  *    использует аппаратные декодеры (на Hisense VIDAA он обычно умеет HEVC и AC-3).
  * 3) &alt=<ссылка ссылка …> — запасные линии эфира (через пробел): основная не работает ни в HLS.js,
  *    ни во встроенном плеере, или не запустилась за 25 с — переходим на следующую.
- *    Ссылки RuTube и НТВ (без CORS для браузера) сразу открываем встроенным плеером.
- * Параметры: ?url=<поток>&e=auto|native&alt=…
+ * 4) &nat=<ссылка> — линия, которую браузер не загрузит (RuTube, НТВ): когда свои линии кончились,
+ *    отдаём её встроенному плееру MSX.
+ * Параметры: ?url=<поток>&e=auto|native&alt=…&nat=…
  */
 function IptvVideo() {
     var player = null, hls = null, url = "", engine = "", started = false, ended = false;
@@ -176,8 +177,6 @@ function IptvVideo() {
     function destroyHls() {
         if (hls) { try { hls.destroy(); } catch (e) {} hls = null; }
     }
-    /** Без CORS для браузера (RuTube, НТВ) hls.js не загрузит поток — такие линии сразу во встроенный плеер. */
-    function needsNative(u) { return /^https?:\/\/([^\/]*\.)?(rutube|ntv)\.ru\//i.test(u); }
     function clearLineTimer() { if (lineTimer) { clearTimeout(lineTimer); lineTimer = null; } }
     /** Запуск текущей линии; не пошло видео за 25 с — следующая линия. */
     function startLine() {
@@ -185,17 +184,26 @@ function IptvVideo() {
         hasVideo = false; mediaRecovered = false; netRetries = 0; nativeTried = false;
         audioDropped = false; retriedHls = false; codecInfo = "";
         clearLineTimer();
-        if (lines.length > 1) lineTimer = setTimeout(function () {
+        if (lines.length > 1 || TVXServices.urlParams.get("nat")) lineTimer = setTimeout(function () {
             lineTimer = null;
             if (player && !(player.currentTime > 0)) nextLine("нет ответа 25 с");
         }, 25000);
         TVXVideoPlugin.startLoading();
-        if (!forceNative && !needsNative(url) && window.Hls && Hls.isSupported()) startHls();
+        if (!forceNative && window.Hls && Hls.isSupported()) startHls();
         else startNative();
     }
     /** Следующая запасная линия. false — линий больше нет. */
     function nextLine(reason) {
-        if (lineIdx + 1 >= lines.length) { clearLineTimer(); return false; }
+        var nat = TVXServices.urlParams.get("nat");
+        if (lineIdx + 1 >= lines.length) {
+            clearLineTimer();
+            if (!nat) return false;
+            log("линии кончились (" + reason + ") -> встроенный плеер MSX");
+            destroyHls();
+            try { player.removeAttribute("src"); player.load(); } catch (e) {}
+            TVXVideoPlugin.executeAction("video:" + nat);
+            return true;
+        }
         log("линия " + (lineIdx + 1) + " не работает (" + reason + ")");
         clearPic();
         destroyHls();

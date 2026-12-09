@@ -55,11 +55,21 @@
     function setPlay(it, url, ch, tl) {
         var m = playerMode();
         if (m === "ext" || (ch && isExt(ch))) return extLaunch(it, url);
-        it.action = m === "hls" ? "video:plugin:" + HLS_PLUGIN + encodeURIComponent(url) + clockParam() + (tl ? seekParam(ch, tl) : "") +
-            // Запасные линии эфира: видеоплагин переключается на них сам, если основная не работает.
-            (ch && ch.x && url === ch.u ? "&alt=" + encodeURIComponent(ch.x.join(" ")) : "") : "video:" + url;
+        var web = [url], nat = [], i, all;
+        if (m === "hls" && ch && url === ch.u) {
+            // Эфир: линии, которые браузер не загрузит (нет CORS), — встроенному плееру MSX.
+            all = [url].concat(ch.x || []); web = [];
+            for (i = 0; i < all.length; i++) (webBlocked(all[i]) ? nat : web).push(all[i]);
+        }
+        if (m !== "hls" || !web.length) { it.action = "video:" + (web.length ? url : nat[0]); return it; }
+        it.action = "video:plugin:" + HLS_PLUGIN + encodeURIComponent(web[0]) + clockParam() + (tl ? seekParam(ch, tl) : "") +
+            // Запасные линии: видеоплагин переключается на них сам; последняя — встроенным плеером MSX.
+            (web.length > 1 ? "&alt=" + encodeURIComponent(web.slice(1).join(" ")) : "") +
+            (nat.length ? "&nat=" + encodeURIComponent(nat[0]) : "");
         return it;
     }
+    /** RuTube и НТВ отдают поток только своим сайтам: hls.js в браузере его не загрузит, встроенный плеер MSX — да. */
+    function webBlocked(u) { return /^https?:\/\/([^\/]*\.)?(rutube|ntv)\.ru\//i.test(u); }
     /** Можно ли перематывать: канал с архивом и наш видеоплагин (он перезапускает поток с нужного момента). */
     function canSeek(ch) { return ch && ch.a > 0 && playerMode() === "hls" && !isExt(ch); }
     /**
