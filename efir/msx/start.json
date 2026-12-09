@@ -1,7 +1,7 @@
 {
-    "name": "Эфирные каналы",
+    "name": "Эфир ТВ",
     "version": "1.0.0",
-    "parameter": "menu:request:interaction:start@http://veeiptv.duckdns.org/msx/plugin.html?efir",
+    "parameter": "menu:request:interaction:start@http://veeiptv.duckdns.org/msx/efir.html",
     "launcher": {
         "image": "http://veeiptv.duckdns.org/msx/img/logo-tile.png",
         "color": "#000000"

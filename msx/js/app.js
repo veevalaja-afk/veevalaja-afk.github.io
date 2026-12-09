@@ -94,18 +94,26 @@
     }
 
     /* ------------------------------ Хранилище ------------------------------ */
+    /**
+     * Отдельное приложение «Эфир ТВ» (msx/efir.html, стартовый адрес veeiptv.duckdns.org/efir):
+     * один встроенный плейлист бесплатных эфирных каналов, без ввода и списка плейлистов,
+     * своё хранилище (избранное и настройки не смешиваются с IPTV Player).
+     */
+    var EFIR_APP = /\/efir\.html$/.test(SELF);
+    var APP_NAME = EFIR_APP ? "Эфир ТВ" : "IPTV Player";
+    var NS = EFIR_APP ? "efir." : "iptv.";
     var Store = {
         get: function (k, def) {
-            try { var v = localStorage.getItem("iptv." + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; }
+            try { var v = localStorage.getItem(NS + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; }
         },
         set: function (k, v) {
-            try { localStorage.setItem("iptv." + k, JSON.stringify(v)); return true; } catch (e) { return false; }
+            try { localStorage.setItem(NS + k, JSON.stringify(v)); return true; } catch (e) { return false; }
         },
-        del: function (k) { try { localStorage.removeItem("iptv." + k); } catch (e) { } }
+        del: function (k) { try { localStorage.removeItem(NS + k); } catch (e) { } }
     };
 
-    function playlists() { return Store.get("playlists", []); }
-    function savePlaylists(list) { Store.set("playlists", list); }
+    function playlists() { return EFIR_APP ? [EFIR] : Store.get("playlists", []); }
+    function savePlaylists(list) { if (!EFIR_APP) Store.set("playlists", list); }
     function currentId() {
         var list = playlists(), id = Store.get("cur", null), i;
         for (i = 0; i < list.length; i++) if (list[i].id === id) return id;
@@ -117,21 +125,19 @@
         return null;
     }
     function per(key) { return key + "." + currentId(); }
-    /**
-     * Встроенный плейлист «Эфирные» — бесплатные открытые трансляции (как в RuTV, плюс ETV/ETV2/ETV+)
-     * с этого же сайта. Добавляется один раз сам; удалённый не возвращается. Запуск с ?efir
-     * (стартовый адрес veeiptv.duckdns.org/efir) — сразу открывает его.
-     */
+    /** Плейлист «Эфирные» (открытые трансляции: каналы RuTV + ETV/ETV2/ETV+) — с этого же сайта. */
     var EFIR = { id: "efir", name: "Эфирные", url: BASE.replace(/msx\/$/, "") + "efir/efir.m3u" };
-    var EFIR_START = /[?&]efir(=|&|$)/.test(window.location.search);
-    function ensureEfir() {
-        var list = playlists();
-        if (!playlistById(EFIR.id) && (EFIR_START || !Store.get("efir.added", false))) {
-            list.push({ id: EFIR.id, name: EFIR.name, url: EFIR.url });
-            savePlaylists(list);
-        }
-        Store.set("efir.added", true);
-        if (EFIR_START) Store.set("cur", EFIR.id);
+    /** Раньше «Эфирные» сами добавлялись в IPTV Player; теперь это отдельное приложение — убираем их оттуда (один раз). */
+    function dropOldEfir() {
+        var list, i;
+        if (EFIR_APP || Store.get("efir.moved", false)) return;
+        Store.set("efir.moved", true);
+        if (!Store.get("efir.added", false)) return;
+        list = playlists();
+        for (i = list.length - 1; i >= 0; i--) if (list[i].id === EFIR.id) list.splice(i, 1);
+        savePlaylists(list);
+        Store.del("raw." + EFIR.id);
+        if (Store.get("cur", null) === EFIR.id) Store.del("cur");
     }
 
     /* -------------------------------- Сеть -------------------------------- */
@@ -565,9 +571,8 @@
             template: { type: "control", layout: "0,0,12,1" },
             items: [
                 { icon: "error", label: esc(text) },
-                { icon: "refresh", label: "Повторить", action: "reload:menu" },
-                { icon: "playlist-play", label: "Плейлисты", action: "content:" + req("pls") }
-            ]
+                { icon: "refresh", label: "Повторить", action: "reload:menu" }
+            ].concat(EFIR_APP ? [] : [{ icon: "playlist-play", label: "Плейлисты", action: "content:" + req("pls") }])
         };
     }
 
@@ -575,7 +580,7 @@
         var list = playlists(), cur = playlistById(currentId()), m = [], i, cnt = {}, vis, hg, f;
         if (!cur) {
             return {
-                logo: BASE + "img/logo.png", logoSize: "large", headline: "IPTV Player", extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
+                logo: BASE + "img/logo.png", logoSize: "large", headline: APP_NAME, extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
                     { icon: "add", label: "Добавить плейлист", data: req("kbd.add") },
                     { icon: "help-outline", label: "О программе", data: req("about") }
                 ]
@@ -593,10 +598,10 @@
             }
             m.push({ type: "separator" });
             m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });        }
-        m.push({ icon: "playlist-play", label: "Плейлисты", extensionLabel: esc(cur.name), data: req("pls") });
+        if (!EFIR_APP) m.push({ icon: "playlist-play", label: "Плейлисты", extensionLabel: esc(cur.name), data: req("pls") });
         m.push({ icon: "settings", label: "Настройки", data: req("settings") });
         if (!PL) m.unshift({ icon: "error", label: "Плейлист не загружен", data: errorContent(loadError || "нет связи") });
-        return { logo: BASE + "img/logo.png", logoSize: "large", headline: esc(cur.name), extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: m };
+        return { logo: BASE + "img/logo.png", logoSize: "large", headline: EFIR_APP ? APP_NAME : esc(cur.name), extension: CLOCK, flag: EFIR_APP ? "efirtv" : "iptv", background: BG, style: "flat-separator", menu: m };
     }
 
     function listContent(key) {
@@ -733,7 +738,7 @@
                 { id: "clock", icon: "schedule", label: "Часы на экране плеера", extensionLabel: clockOn() ? "вкл" : "выкл", action: "interaction:commit", data: { a: "clock" } },
                 { id: "clockpos", icon: "open-with", label: "Где показывать часы", extensionLabel: CLOCK_NAMES[clockPos()], action: "interaction:commit", data: { a: "clockpos" } },
                 { id: "player", icon: "smart-display", label: "Видеоплеер", extensionLabel: PLAYER_NAMES[playerMode()], action: "interaction:commit", data: { a: "player" } },
-                { icon: "refresh", label: "Обновить плейлист", action: "interaction:commit", data: { a: "plreload" } },
+                { icon: "refresh", label: EFIR_APP ? "Обновить список каналов" : "Обновить плейлист", action: "interaction:commit", data: { a: "plreload" } },
                 { icon: "event-note", label: "Обновить программу передач", action: "interaction:commit", data: { a: "epgreload" } },
                 { icon: "help-outline", label: "О программе", action: "content:" + req("about") }
             ]
@@ -788,17 +793,18 @@
     }
     function aboutContent() {
         return {
-            type: "pages", headline: "IPTV Player " + VERSION, extension: CLOCK,
+            type: "pages", headline: APP_NAME + " " + VERSION, extension: CLOCK,
             pages: [{
                 items: [{
                     type: "default", layout: "0,0,12,5", color: "msx-glass", headline: "Управление",
                     text: [
-                        "{ico:menu} Меню слева: избранное, все каналы, категории, поиск, плейлисты, настройки.{br}",
+                        "{ico:menu} Меню слева: избранное, все каналы, категории, поиск, " + (EFIR_APP ? "" : "плейлисты, ") + "настройки.{br}",
                         "{ico:live-tv} OK на канале — смотреть. В плеере: OK — панель, ⏮ ⏭ — соседние каналы,{br}",
                         "{ico:event-note} кнопка «программа» в панели — передачи по дням: ● эфир, {ico:history} запись, {ico:schedule} будущая.{br}",
                         "{ico:star} Избранное — кнопка ★ в панели плеера или в программе канала; номера — Настройки → «Редактировать избранное». Категории скрываются в настройках.{br}",
                         "{ico:list} Кнопка ☰ в панели плеера — список каналов поверх идущего канала, «Назад» его скрывает. «Назад» в плеере — выйти и остановить.{br}",
-                        "{ico:playlist-play} Плейлистов может быть несколько: «Плейлисты» → «Добавить», ссылка вводится с пульта.{br}{br}",
+                        EFIR_APP ? "{ico:live-tv} Бесплатные открытые трансляции; если канал не идёт, плеер сам пробует запасную линию.{br}{br}" :
+                            "{ico:playlist-play} Плейлистов может быть несколько: «Плейлисты» → «Добавить», ссылка вводится с пульта.{br}{br}",
                         "Программа передач: epg.one, обновляется каждые 3 часа."
                     ]
                 }, { type: "button", layout: "0,5,3,1", icon: "arrow-back", label: "Назад", action: "back" }]
@@ -1133,12 +1139,12 @@
             try {
                 switch (kind) {
                     case "init":
-                        ensureEfir();
+                        dropOldEfir();
                         // Старые плитки «content:request:interaction:init@…/test.html» — открываем плеер.
                         act("menu:" + req("start"));
-                        return callback({ type: "list", headline: "IPTV Player", items: [] });
+                        return callback({ type: "list", headline: APP_NAME, items: [] });
                     case "start": // запуск из плитки: сразу меню (ссылки reference старые MSX не раскрывают)
-                        ensureEfir();
+                        dropOldEfir();
                         return withPlaylist(menu);
                     case "menu":
                         return withPlaylist(menu);
