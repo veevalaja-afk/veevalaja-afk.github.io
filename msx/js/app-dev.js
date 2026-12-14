@@ -142,6 +142,108 @@
         if (Store.get("cur", null) === EFIR.id) Store.del("cur");
     }
 
+    /* ------------------------- Плейлист по коду ---------------------------
+     * Код (с учётом регистра) → PBKDF2-SHA256(соль "veeiptv-code-v1", 20000) → 32 байта:
+     * 16 — имя файла msx/codes/<hex>.txt, 16 — ключ. Файл = base64(nonce16 || данные XOR
+     * SHA256(ключ||nonce||номер блока)), внутри "VEE1" + JSON {n: название, u: ссылка, m: копия M3U}.
+     * Создаётся tools/addcode.py. Всё на чистом JS: по http:// в WebView нет crypto.subtle. */
+    var Code = (function () {
+        var K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+            0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+            0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+            0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+            0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+            0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+            0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+            0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+        var IV = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+        var W = new Array(64);
+        /** Один блок SHA-256: st (8 слов) меняется, w — 16 слов блока. */
+        function block(st, w) {
+            var a = st[0], b = st[1], c = st[2], d = st[3], e = st[4], f = st[5], g = st[6], h = st[7], i, t1, t2, x, y;
+            for (i = 0; i < 16; i++) W[i] = w[i] | 0;
+            for (i = 16; i < 64; i++) {
+                x = W[i - 15]; y = W[i - 2];
+                W[i] = (((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3)) + W[i - 16] +
+                    (((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10)) + W[i - 7] | 0;
+            }
+            for (i = 0; i < 64; i++) {
+                t1 = h + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) + ((e & f) ^ (~e & g)) + K[i] + W[i] | 0;
+                t2 = (((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) + ((a & b) ^ (a & c) ^ (b & c)) | 0;
+                h = g; g = f; f = e; e = d + t1 | 0; d = c; c = b; b = a; a = t1 + t2 | 0;
+            }
+            st[0] = st[0] + a | 0; st[1] = st[1] + b | 0; st[2] = st[2] + c | 0; st[3] = st[3] + d | 0;
+            st[4] = st[4] + e | 0; st[5] = st[5] + f | 0; st[6] = st[6] + g | 0; st[7] = st[7] + h | 0;
+        }
+        /** SHA-256 от байтов (массив чисел 0..255), начиная с состояния st0 (уже обработано pre байт). */
+        function sha(bytes, st0, pre) {
+            var st = (st0 || IV).slice(), n = bytes.length, total = n + (pre || 0), len = ((n + 9 + 63) >> 6) << 6,
+                w = new Array(16), i, j, p, v;
+            for (p = 0; p < len; p += 64) {
+                for (j = 0; j < 16; j++) {
+                    v = 0;
+                    for (i = 0; i < 4; i++) {
+                        var k = p + j * 4 + i, byte = k < n ? bytes[k] : k === n ? 0x80 : 0;
+                        v = (v << 8) | byte;
+                    }
+                    w[j] = v;
+                }
+                if (p + 64 === len) { w[14] = Math.floor(total / 0x20000000); w[15] = (total * 8) | 0; }
+                block(st, w);
+            }
+            return st;
+        }
+        function wordsToBytes(st) {
+            var out = [], i;
+            for (i = 0; i < st.length; i++) out.push((st[i] >>> 24) & 255, (st[i] >>> 16) & 255, (st[i] >>> 8) & 255, st[i] & 255);
+            return out;
+        }
+        function strBytes(s) { var b = [], i; s = unescape(encodeURIComponent(s)); for (i = 0; i < s.length; i++) b.push(s.charCodeAt(i)); return b; }
+        /** PBKDF2-HMAC-SHA256, один блок (32 байта). Внутренний цикл — прямо на словах, без лишних массивов. */
+        function pbkdf2(pass, salt, iter) {
+            var key = pass.length > 64 ? wordsToBytes(sha(pass)) : pass, ip = [], op = [], i, j, u, t, inner, outer, wb = new Array(16);
+            for (i = 0; i < 64; i++) { ip.push((key[i] || 0) ^ 0x36); op.push((key[i] || 0) ^ 0x5c); }
+            inner = IV.slice(); block(inner, bw(ip)); outer = IV.slice(); block(outer, bw(op)); // состояние после блока ключа
+            u = sha(wordsToBytes(sha(salt.concat([0, 0, 0, 1]), inner, 64)), outer, 64);
+            t = u.slice();
+            for (i = 1; i < iter; i++) {
+                for (j = 0; j < 8; j++) wb[j] = u[j];
+                wb[8] = 0x80000000; wb[9] = wb[10] = wb[11] = wb[12] = wb[13] = wb[14] = 0; wb[15] = 768;
+                var s1 = inner.slice(); block(s1, wb);
+                for (j = 0; j < 8; j++) wb[j] = s1[j];
+                var s2 = outer.slice(); block(s2, wb);
+                u = s2;
+                for (j = 0; j < 8; j++) t[j] ^= u[j];
+            }
+            return wordsToBytes(t);
+        }
+        function bw(b) { var w = [], i; for (i = 0; i < 16; i++) w.push((b[i * 4] << 24) | (b[i * 4 + 1] << 16) | (b[i * 4 + 2] << 8) | b[i * 4 + 3]); return w; }
+        function hex(b) { var s = "", i; for (i = 0; i < b.length; i++) s += (b[i] < 16 ? "0" : "") + b[i].toString(16); return s; }
+        return {
+            /** Код → {id: имя файла, key: ключ} (~20000 повторов: на телевизоре около секунды). */
+            derive: function (code) {
+                var dk = pbkdf2(strBytes(code), strBytes("veeiptv-code-v1"), 20000);
+                return { id: hex(dk.slice(0, 16)), key: dk.slice(16) };
+            },
+            /** Расшифровать содержимое файла; не тот ключ — исключение. */
+            open: function (key, text) {
+                var raw = atob(text.replace(/\s+/g, "")), nonce = [], pre = key.slice(), out = [], i, b, ks, n, chunk = [];
+                for (i = 0; i < 16; i++) nonce.push(raw.charCodeAt(i));
+                pre = pre.concat(nonce);
+                n = raw.length - 16;
+                for (b = 0; b * 32 < n; b++) {
+                    ks = wordsToBytes(sha(pre.concat([(b >>> 24) & 255, (b >>> 16) & 255, (b >>> 8) & 255, b & 255])));
+                    for (i = 0; i < 32 && b * 32 + i < n; i++) chunk.push(String.fromCharCode(raw.charCodeAt(16 + b * 32 + i) ^ ks[i]));
+                    if (chunk.length >= 8192) { out.push(chunk.join("")); chunk = []; }
+                }
+                out.push(chunk.join(""));
+                var plain = decodeURIComponent(escape(out.join("")));
+                if (plain.substring(0, 4) !== "VEE1") throw new Error("код не подошёл");
+                return JSON.parse(plain.substring(4));
+            }
+        };
+    })();
+
     /* -------------------------------- Сеть -------------------------------- */
     function http(url, timeout, cb) {
         var done = false, x;
@@ -586,6 +688,7 @@
             return {
                 logo: BASE + "img/logo.png", logoSize: "large", headline: APP_NAME, extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
                     { icon: "add", label: "Добавить плейлист", data: req("kbd.add") },
+                    { icon: "vpn-key", label: "Или ввести код", data: req("kbd.code") },
                     { icon: "help-outline", label: "О программе", data: req("about") },
                     /*DEV*/{ icon: "bug-report", label: "DEV: тест", data: req("dev") }, { icon: "settings", label: "DEV: настройки", data: req("settings") }, { icon: "playlist-add", label: "DEV: тестовый плейлист", data: req("devpl") }/*DEV*/
                 ]
@@ -717,6 +820,7 @@
             });
         }
         items.push({ icon: "add", label: "Добавить плейлист", action: "content:" + req("kbd.add") });
+        items.push({ icon: "vpn-key", label: "Или ввести код", action: "content:" + req("kbd.code") });
         return {
             type: "list", headline: "Плейлисты", extension: CLOCK, cache: false,
             template: { type: "control", layout: "0,0,12,1" }, items: items
@@ -838,11 +942,13 @@
         else if (KB.mode === "url") { KB.val = pl ? pl.url : ""; KB.lang = "en"; }
         else if (KB.mode === "search") { KB.val = ""; KB.lang = "ru"; }
         else if (KB.mode === "favnum") { KB.val = ""; KB.lang = "en"; }
+        else if (KB.mode === "code") { KB.val = ""; KB.lang = "en"; }
         else { KB.val = "http://"; KB.lang = "en"; }
     }
     function kbTitle() {
         return KB.mode === "add" ? "Новый плейлист: ссылка M3U" : KB.mode === "name" ? "Название плейлиста"
             : KB.mode === "url" ? "Ссылка на плейлист"
+            : KB.mode === "code" ? "Код плейлиста (большие и маленькие буквы различаются)"
             : KB.mode === "favnum" ? favNumTitle() : "Поиск канала";
     }
     function favNumTitle() {
@@ -940,6 +1046,7 @@
             return act("content:" + req("list.search"));
         }
         if (KB.mode === "favnum") return favNumSubmit(parseInt(KB.id, 10), parseInt(v, 10));
+        if (KB.mode === "code") return codeSubmit(v);
         if (KB.mode === "name") {
             if (!v) return warn("Название не может быть пустым");
             list = playlists();
@@ -962,31 +1069,59 @@
         info("Загрузка плейлиста…");
         http(v, 40000, function (err, text) {
             if (err || !/#EXTINF/i.test(text || "")) return warn("Не удалось загрузить плейлист: " + (err || "это не M3U"));
-            list = playlists();
-            // Разовый перенос (сервер провайдера не даёт браузеру читать плейлист): список пришёл
-            // с компьютера, а в служебных строках — название и настоящая ссылка для обновлений.
-            var srcName = /^#PLAYLIST:(.+)$/m.exec(text), srcUrl = /^#X-SOURCE-URL:(\S+)/m.exec(text);
-            // #X-FAV:<ссылка канала> — избранное, перенесённое из другого плеера (по порядку).
-            var favRe = /^#X-FAV:(\S+)/mg, favList = [], m, found = null;
-            while ((m = favRe.exec(text))) favList.push(m[1]);
-            // Тот же источник уже добавлен — обновляем его, а не создаём копию.
-            if (srcUrl) for (i = 0; i < list.length; i++) if (list[i].url === srcUrl[1]) found = list[i];
-            if (found) pl = found;
-            else {
-                pl = { id: newId(), name: srcName ? srcName[1].replace(/\s+$/, "") : "Плейлист " + (list.length + 1), url: srcUrl ? srcUrl[1] : v };
-                list.push(pl);
-                savePlaylists(list);
-            }
-            Store.set("cur", pl.id);
-            // Избранное — первым: кэш плейлиста большой и может упереться в лимит хранилища.
-            var favOk = !favList.length || Store.set("fav." + pl.id, favList);
-            // Не влез новый кэш — у уже добавленного плейлиста остаётся прежний (не пустой).
-            if (!Store.set("raw." + pl.id, text) && !found) Store.del("raw." + pl.id);
-            setPlaylist(pl.id, text);
-            ok((found ? "Плейлист обновлён: " : "Плейлист добавлен: ") + PL.channels.length + " каналов" +
-                (favList.length ? (favOk ? ", избранное: " + favList.length : ", избранное НЕ сохранено (нет места)") : "") + (found ? "" : ". Переименовать — в «Плейлисты»"));
-            act("reload:menu");
+            addPlaylistText(v, text);
         });
+    }
+    /** Сохранить загруженный плейлист (новый или обновить тот же источник) и сделать его текущим. */
+    function addPlaylistText(v, text) {
+        var list = playlists(), pl, i;
+        // Разовый перенос (сервер провайдера не даёт браузеру читать плейлист): список пришёл
+        // с компьютера, а в служебных строках — название и настоящая ссылка для обновлений.
+        var srcName = /^#PLAYLIST:(.+)$/m.exec(text), srcUrl = /^#X-SOURCE-URL:(\S+)/m.exec(text);
+        // #X-FAV:<ссылка канала> — избранное, перенесённое из другого плеера (по порядку).
+        var favRe = /^#X-FAV:(\S+)/mg, favList = [], m, found = null;
+        while ((m = favRe.exec(text))) favList.push(m[1]);
+        // Тот же источник уже добавлен — обновляем его, а не создаём копию.
+        if (srcUrl) for (i = 0; i < list.length; i++) if (list[i].url === srcUrl[1]) found = list[i];
+        if (found) pl = found;
+        else {
+            pl = { id: newId(), name: srcName ? srcName[1].replace(/\s+$/, "") : "Плейлист " + (list.length + 1), url: srcUrl ? srcUrl[1] : v };
+            list.push(pl);
+            savePlaylists(list);
+        }
+        Store.set("cur", pl.id);
+        // Избранное — первым: кэш плейлиста большой и может упереться в лимит хранилища.
+        var favOk = !favList.length || Store.set("fav." + pl.id, favList);
+        // Не влез новый кэш — у уже добавленного плейлиста остаётся прежний (не пустой).
+        if (!Store.set("raw." + pl.id, text) && !found) Store.del("raw." + pl.id);
+        setPlaylist(pl.id, text);
+        ok((found ? "Плейлист обновлён: " : "Плейлист добавлен: ") + PL.channels.length + " каналов" +
+            (favList.length ? (favOk ? ", избранное: " + favList.length : ", избранное НЕ сохранено (нет места)") : "") + (found ? "" : ". Переименовать — в «Плейлисты»"));
+        act("reload:menu");
+    }
+    /** «Или ввести код»: код → файл msx/codes/<id>.txt → название и ссылка (+ копия плейлиста). */
+    function codeSubmit(code) {
+        if (!code) return warn("Введите код");
+        info("Проверка кода…");
+        setTimeout(function () {
+            var k;
+            try { k = Code.derive(code); } catch (e) { return warn("Ошибка: " + e.message); }
+            http(BASE + "codes/" + k.id + ".txt?t=" + new Date().getTime(), 40000, function (err, text) {
+                var d;
+                if (err) return warn(/404/.test(err) ? "Код не найден" : "Не удалось проверить код: " + err);
+                try { d = Code.open(k.key, text); } catch (e) { return warn("Код не подошёл"); }
+                info("Код принят. Загрузка плейлиста «" + d.n + "»…");
+                http(d.u, 40000, function (err2, t2) {
+                    // Сервер не даёт читать плейлист (бывает у провайдеров) — берём копию из файла кода.
+                    var src = !err2 && /#EXTINF/i.test(t2 || "") ? t2 : d.m;
+                    if (!src) return warn("Не удалось загрузить плейлист: " + (err2 || "это не M3U"));
+                    src = src.replace(/^#PLAYLIST:.*\r?\n|^#X-SOURCE-URL:.*\r?\n/mg, "");
+                    var head = "#PLAYLIST:" + d.n + "\n#X-SOURCE-URL:" + d.u + "\n";
+                    src = /^#EXTM3U[^\n]*\n/.test(src) ? src.replace(/^(#EXTM3U[^\n]*\n)/, "$1" + head) : "#EXTM3U\n" + head + src;
+                    addPlaylistText(d.u, src);
+                });
+            });
+        }, 60);
     }
 
     /* ---------------------------- Команды --------------------------------- */
