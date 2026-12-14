@@ -416,7 +416,10 @@ var RemoteKeys = (function () {
             case 37: act(arc ? "player:seek:-60" : "player:prev"); return;
             case 39: act(arc ? "player:seek:+60" : "player:next"); return;
             case 38: forward = true; act("interaction:commit:message:keep"); return; // список каналов, канал играет фоном
-            case 40: forward = true; act("player:button:content:execute"); return;   // программа передач канала
+            case 40: // программа передач канала — поверх панели плеера: закроют программу, панель скроется — придёт «fg»
+                forward = true; act("player:show");
+                setTimeout(function () { act("player:button:content:execute"); }, 300);
+                return;
             case 13: forward = true; pass(e); return;                                  // панель плеера MSX
         }
         pass(e);
