@@ -390,6 +390,7 @@ var RemoteKeys = (function () {
     function onKey(e) {
         var c = e.keyCode, d;
         if (!on) return;
+        /*KDBG*/try { var st = document.getElementById("status"); st.style.display = "block"; st.innerHTML = "key " + c + " " + (e.key || "") + (forward ? " [MSX]" : ""); } catch (x) { }
         e.preventDefault(); e.stopPropagation();
         if (forward) {
             pass(e);
@@ -428,6 +429,8 @@ var RemoteKeys = (function () {
                 this.bound = true;
                 document.addEventListener("keydown", onKey, true);
                 // Фокус ушёл к MSX, а окна MSX нет (мы не в режиме передачи) — забираем обратно.
+                /*KDBG*/window.addEventListener("focus", function () { try { var st = document.getElementById("status"); st.style.display = "block"; st.innerHTML += " | focus"; } catch (x) { } });
+                /*KDBG*/window.addEventListener("blur", function () { try { var st = document.getElementById("status"); st.style.display = "block"; st.innerHTML += " | blur"; } catch (x) { } });
                 window.addEventListener("blur", function () { if (on && !forward) setTimeout(grab, 200); });
             }
             grab();
