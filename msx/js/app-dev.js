@@ -619,10 +619,60 @@
         if (!logo) it.icon = "live-tv";
         if (nn.cur) it.progress = Math.max(0, Math.min(1, (t - nn.cur[0]) / nn.cur[1]));
         if (last) it.focus = true;
+        // OK сначала приходит к нам (см. okPress): короткое — смотреть, долгое — избранное.
+        it.play = it.action; it.playData = it.data;
+        it.action = "interaction:commit"; it.data = { a: "ok", i: i };
         return it;
+    }
+    /**
+     * Долгое OK на канале в списке — добавить / убрать из избранного.
+     * MSX сам долгое нажатие не различает, но пульт при удержании повторяет OK, и каждый повтор
+     * приходит сюда. Ждём OK_WAIT мс: были повторы — избранное, нет — запускаем канал
+     * (playlist:data со всем списком, как при обычном OK: в плеере работают соседние каналы и «N/M»).
+     */
+    var OK_WAIT = 750, okState = { i: -1, n: 0, until: 0 }, shownList = [];
+    function okPress(i) {
+        var now = new Date().getTime();
+        if (okState.i === i && now < okState.until) { okState.n++; okState.until = now + 400; return; } // повтор удержания
+        okState = { i: i, n: 1, until: now + OK_WAIT };
+        setTimeout(function () {
+            if (okState.i !== i) return;
+            if (okState.n > 1) favToggleFromList(i); else playFromList(i);
+        }, OK_WAIT);
+    }
+    function favToggleFromList(i) {
+        var ch = PL && PL.channels[i], on;
+        if (!ch) return;
+        on = toggleList("fav", ch.u);
+        act("update:content:c" + i, { title: channelTitle(i) });
+        ok((on ? "Добавлено в избранное: " : "Убрано из избранного: ") + ch.n);
+        act("reload:menu");
+    }
+    function playFromList(i) {
+        var items = [], k, src, it, start = null;
+        for (k = 0; k < shownList.length; k++) {
+            src = shownList[k];
+            if (!src.play) continue;
+            it = { title: src.title, playerLabel: src.playerLabel, image: src.image, icon: src.icon, properties: src.properties, action: src.play, data: src.playData };
+            if (src.id === "c" + i) { it.focus = true; start = src; }
+            items.push(it);
+        }
+        if (!start) return;
+        if (!/^(video|audio):/.test(start.play)) return act(start.play, start.playData); // VLC и т.п.
+        act("playlist:data", { items: items });
+    }
+    function channelTitle(i) {
+        var ch = PL.channels[i], it = null, k;
+        for (k = 0; k < shownList.length; k++) if (shownList[k].id === "c" + i) it = shownList[k];
+        var num = it ? it.title.replace(/\..*$/, "") : String(i + 1);
+        var t = num + ". " + esc(ch.n) + (isFav(ch) ? " {ico:msx-yellow:star}" : "");
+        if (isExt(ch) && playerMode() !== "ext") t += " {ico:msx-white-soft:open-in-new}";
+        if (it) it.title = t;
+        return t;
     }
     function channelList(title, ids, emptyText) {
         var last = Store.get(per("last"), null), items = [], i, focusIdx = -1;
+        shownList = items;
         for (i = 0; i < ids.length; i++) {
             items.push(channelItem(ids[i], i + 1, PL.channels[ids[i]].u === last));
             if (PL.channels[ids[i]].u === last) focusIdx = ids[i];
@@ -1139,6 +1189,9 @@
                 act("update:panel:extch", { icon: on ? "check-box" : "check-box-outline-blank" });
                 ok(on ? "Канал будет открываться в VLC" : "Канал будет открываться в обычном плеере");
                 act("reload:menu");
+                break;
+            case "ok":
+                if (PL && PL.channels[d.i]) okPress(d.i);
                 break;
             case "fav":
                 ch = PL.channels[d.i];
