@@ -8,7 +8,9 @@
  *    ни во встроенном плеере, или не запустилась за 25 с — переходим на следующую.
  * 4) &nat=<ссылка> — линия, которую браузер не загрузит (RuTube, НТВ): когда свои линии кончились,
  *    отдаём её встроенному плееру MSX.
- * Параметры: ?url=<поток>&e=auto|native&alt=…&nat=…
+ * 5) &keys=1 — кнопки пульта обрабатывает плагин (см. RemoteKeys): ◄► — соседние каналы
+ *    (&arc=1 — запись: перемотка ∓1 мин), ▲ — список каналов, ▼ — программа передач, цифры — номер канала.
+ * Параметры: ?url=<поток>&e=auto|native&alt=…&nat=…&keys=1&arc=1
  */
 function IptvVideo() {
     var player = null, hls = null, url = "", engine = "", started = false, ended = false;
@@ -314,6 +316,7 @@ function IptvVideo() {
         lines = [url].concat((TVXServices.urlParams.get("alt") || "").split(" ")).filter(function (u) { return !!u; });
         lineIdx = 0;
         forceNative = TVXServices.urlParams.get("e") === "native";
+        RemoteKeys.start();
         startLine();
     };
     this.dispose = function () {
@@ -350,6 +353,87 @@ function IptvVideo() {
         return { position: this.getPosition(), duration: this.getDuration(), speed: this.getSpeed() };
     };
 }
+
+/**
+ * Кнопки пульта. MSX сам не даёт переназначить стрелки в плеере (любая открывает панель), поэтому
+ * фокус забирает наш плагин: нажатия приходят сюда, а всё, что мы не обрабатываем, отдаём MSX
+ * действием «key:code:N». Пока открыто окно MSX (панель, список, программа), все кнопки передаём
+ * MSX; «Назад» закрывает окно — снова обрабатываем сами. Новый канал — плагин запускается заново.
+ */
+var RemoteKeys = (function () {
+    var on = false, arc = false, forward = false, num = "", numTimer = null;
+    var BACK = { 8: 1, 27: 1, 461: 1, 10009: 1, 4: 1, 166: 1 };
+    function act(a) { TVXVideoPlugin.executeAction(a); }
+    function grab() {
+        try { window.focus(); } catch (e) { }
+        try { document.body.setAttribute("tabindex", "-1"); document.body.focus(); } catch (e) { }
+    }
+    function pass(e) { act("key:code:" + e.keyCode); }
+    function digit(e) {
+        var c = e.keyCode;
+        if (c >= 48 && c <= 57) return c - 48;
+        if (c >= 96 && c <= 105) return c - 96;
+        return -1;
+    }
+    function showNum() {
+        var el = document.getElementById("num");
+        if (!el) return;
+        el.innerHTML = num || "";
+        el.style.display = num ? "block" : "none";
+    }
+    function gotoNum() {
+        var n = parseInt(num, 10);
+        if (numTimer) { clearTimeout(numTimer); numTimer = null; }
+        num = ""; showNum();
+        if (n > 0) act("player:goto:number:" + n);
+    }
+    function onKey(e) {
+        var c = e.keyCode, d;
+        if (!on) return;
+        e.preventDefault(); e.stopPropagation();
+        if (forward) {
+            pass(e);
+            if (BACK[c]) forward = false;
+            return;
+        }
+        d = digit(e);
+        if (d >= 0) {
+            if (num.length >= 4) num = "";
+            num += String(d); showNum();
+            if (numTimer) clearTimeout(numTimer);
+            numTimer = setTimeout(gotoNum, num.length >= 4 ? 300 : 2000);
+            return;
+        }
+        if (num) { // набор номера: OK — перейти сразу, «Назад» — отменить
+            if (c === 13) { gotoNum(); return; }
+            if (BACK[c]) { if (numTimer) clearTimeout(numTimer); numTimer = null; num = ""; showNum(); return; }
+        }
+        switch (c) {
+            case 37: act(arc ? "player:seek:-60" : "player:prev"); return;
+            case 39: act(arc ? "player:seek:+60" : "player:next"); return;
+            case 38: forward = true; act("interaction:commit:message:keep"); return; // список каналов, канал играет фоном
+            case 40: forward = true; act("player:button:content:execute"); return;   // программа передач канала
+            case 13: forward = true; pass(e); return;                                  // панель плеера MSX
+        }
+        pass(e);
+    }
+    return {
+        start: function () {
+            var P = TVXServices.urlParams;
+            on = P.get("keys") === "1";
+            arc = P.get("arc") === "1";
+            forward = false; num = ""; showNum();
+            if (!on) return;
+            if (!this.bound) {
+                this.bound = true;
+                document.addEventListener("keydown", onKey, true);
+                // Фокус ушёл к MSX, а окна MSX нет (мы не в режиме передачи) — забираем обратно.
+                window.addEventListener("blur", function () { if (on && !forward) setTimeout(grab, 200); });
+            }
+            grab();
+        }
+    };
+})();
 
 /** Системное время поверх видео: ?clk=tl|tr|bl|br (нет параметра — часы выключены). */
 function startClock() {

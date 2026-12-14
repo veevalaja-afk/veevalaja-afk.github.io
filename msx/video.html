@@ -16,6 +16,10 @@
                  font-family: sans-serif; font-weight: bold; font-size: 2.78vh; line-height: 1.25; border-radius: 0.56vh;
                  font-variant-numeric: tabular-nums; }
         #clock.tl { left: 2.5vw; top: 3.7vh; }  #clock.tr { right: 2.5vw; top: 3.7vh; }
+        /* Набор номера канала цифрами пульта */
+        #num { display: none; position: absolute; z-index: 6; right: 2.5vw; top: 3.7vh; padding: 0.6vh 1.4vw; background: rgba(0,0,0,0.8);
+               color: #fff; font-family: sans-serif; font-weight: bold; font-size: 7vh; line-height: 1.15; border-radius: 1vh;
+               border: 0.4vh solid #E53935; font-variant-numeric: tabular-nums; }
         #clock.bl { left: 2.5vw; bottom: 3.7vh; } #clock.br { right: 2.5vw; bottom: 3.7vh; }
     </style>
     <script type="text/javascript" src="//msx.benzac.de/js/tvx-plugin.min.js"></script>
@@ -28,5 +32,6 @@
     <video id="player" playsinline="playsinline"></video>
     <div id="status"></div>
     <div id="clock"></div>
+    <div id="num"></div>
 </body>
 </html>

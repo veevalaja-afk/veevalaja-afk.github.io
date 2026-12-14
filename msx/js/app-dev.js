@@ -62,7 +62,7 @@
             for (i = 0; i < all.length; i++) (webBlocked(all[i]) ? nat : web).push(all[i]);
         }
         if (m !== "hls" || !web.length) { it.action = "video:" + (web.length ? url : nat[0]); return it; }
-        it.action = "video:plugin:" + HLS_PLUGIN + encodeURIComponent(web[0]) + clockParam() + (tl ? seekParam(ch, tl) : "") +
+        it.action = "video:plugin:" + HLS_PLUGIN + encodeURIComponent(web[0]) + clockParam() + keysParam(tl) + (tl ? seekParam(ch, tl) : "") +
             // Запасные линии: видеоплагин переключается на них сам; последняя — встроенным плеером MSX.
             (web.length > 1 ? "&alt=" + encodeURIComponent(web.slice(1).join(" ")) : "") +
             (nat.length ? "&nat=" + encodeURIComponent(nat[0]) : "");
@@ -76,6 +76,8 @@
      * Перемотка в видеоплагине: шкала от ts до te (минуты). live=1 — сейчас эфир.
      * Плагину передаём, как строить ссылку на архив (u/ct/cs), — сам перезапускает поток с utc=… .
      */
+    /** Кнопки пульта в нашем видеоплагине: ◄► — соседние каналы (в записи — перемотка), ▲ — список, ▼ — программа, цифры — номер канала. */
+    function keysParam(tl) { return "&keys=1" + (tl && !tl.live ? "&arc=1" : ""); }
     function seekParam(ch, tl) {
         if (!canSeek(ch)) return "";
         var ts = Math.max(tl.ts, oldest(ch));
