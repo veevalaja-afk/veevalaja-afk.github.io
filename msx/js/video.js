@@ -349,6 +349,8 @@ function IptvVideo() {
     this.isMuted = function () { return player ? player.muted : false; };
     this.getSpeed = function () { return player ? player.playbackRate : 1; };
     this.setSpeed = function (s) { if (player) player.playbackRate = s; };
+    /** Сообщения от MSX (свойства trigger:* канала): fg — на экране только видео, pl — панель плеера. */
+    this.handleData = function (data) { RemoteKeys.scene(data && data.message); };
     this.getUpdateData = function () {
         return { position: this.getPosition(), duration: this.getDuration(), speed: this.getSpeed() };
     };
@@ -358,7 +360,8 @@ function IptvVideo() {
  * Кнопки пульта. MSX сам не даёт переназначить стрелки в плеере (любая открывает панель), поэтому
  * фокус забирает наш плагин: нажатия приходят сюда, а всё, что мы не обрабатываем, отдаём MSX
  * действием «key:code:N». Пока открыто окно MSX (панель, список, программа), все кнопки передаём
- * MSX; «Назад» закрывает окно — снова обрабатываем сами. Новый канал — плагин запускается заново.
+ * MSX. «Назад» на Android до страницы не доходит, поэтому о возврате к видео узнаём от MSX:
+ * свойство канала trigger:foreground → сообщение «fg» (handleData). Новый канал — плагин запускается заново.
  */
 var RemoteKeys = (function () {
     var on = false, arc = false, forward = false, num = "", numTimer = null;
@@ -419,6 +422,13 @@ var RemoteKeys = (function () {
         pass(e);
     }
     return {
+        /** На экране только видео (fg) — кнопки снова наши; панель или окно MSX — отдаём кнопки MSX. */
+        scene: function (m) {
+            /*KDBG*/try { var st = document.getElementById("status"); st.style.display = "block"; st.innerHTML += " | " + m; } catch (x) { }
+            if (!on) return;
+            if (m === "fg") { forward = false; grab(); }
+            else if (m === "pl") forward = true;
+        },
         start: function () {
             var P = TVXServices.urlParams;
             on = P.get("keys") === "1";

@@ -479,6 +479,8 @@
             "control:type": "extended",
             // «Назад» из плеера — остановить видео; кнопка ☰ (на месте «скорости», рядом с ⏏) — в список, канал играет фоном. ⏏ в MSX не настраивается.
             "trigger:background": "interaction:commit:message:bgexit",
+            // Видеоплагину: что сейчас на экране — только видео (fg) или панель плеера MSX (pl). Нужно для кнопок пульта.
+            "trigger:foreground": "player:commit:message:fg", "trigger:player": "player:commit:message:pl",
             "button:speed:display": "true", "button:speed:icon": "list", "button:speed:action": "interaction:commit:message:keep",
             "info:headline": esc(ch.n),
             "info:text": nowNextText(ch),
@@ -688,6 +690,8 @@
             "control:type": "extended",
             // «Назад» из плеера — остановить видео; кнопка ☰ (на месте «скорости», рядом с ⏏) — в список, канал играет фоном. ⏏ в MSX не настраивается.
             "trigger:background": "interaction:commit:message:bgexit",
+            // Видеоплагину: что сейчас на экране — только видео (fg) или панель плеера MSX (pl). Нужно для кнопок пульта.
+            "trigger:foreground": "player:commit:message:fg", "trigger:player": "player:commit:message:pl",
             "button:speed:display": "true", "button:speed:icon": "list", "button:speed:action": "interaction:commit:message:keep",
             "info:headline": esc(ch.n) + " — " + dayLabel(dayOf(p[0])).toLowerCase() + " " + hm(p[0]) + "–" + hm(p[0] + p[1]),
             "info:text": "{col:msx-white}" + esc(p[2]) + "{col}" + (p[3] ? "{br}" + esc(p[3]) : ""),
