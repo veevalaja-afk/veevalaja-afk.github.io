@@ -258,7 +258,11 @@
             icon: "arrow-forward", title: "Ещё", titleFooter: "следующие " + PER_SCREEN, color: C.card,
             action: "content:" + req(more + "." + encodeURIComponent(JSON.stringify(next)).replace(/\./g, "%2E"))
         });
-        if (!items.length) items.push({ type: "button", layout: "0,0,12,1", icon: "info", label: emptyText || "Ничего не найдено", action: "back" });
+        if (!items.length) return {
+            type: "list", headline: headline, extension: CLOCK, cache: false,
+            template: { type: "control", layout: "0,0,12,1" },
+            items: [{ type: "space", icon: "info", label: emptyText || "Ничего не найдено" }]
+        };
         return {
             type: "list", headline: headline + (hint ? "   {txt:msx-white-soft:" + hint + "}" : ""), extension: (count >= 0 ? count + "    " : "") + CLOCK, cache: false,
             template: { type: "separate", layout: "0,0,2,3", color: C.card, imageFiller: "cover", progress: -1, progressColor: C.bar, progressBackColor: C.barBack },
