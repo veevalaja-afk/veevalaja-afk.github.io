@@ -372,6 +372,12 @@ var RemoteKeys = (function () {
         try { document.body.setAttribute("tabindex", "-1"); document.body.focus(); } catch (e) { }
     }
     function pass(e) { act("key:code:" + e.keyCode); }
+    /** Окно MSX открыто — отдаём фокус MSX: его кнопки (пауза, перемотка) работают только от «живых» нажатий. */
+    function release() {
+        forward = true;
+        try { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); } catch (e) { }
+        try { window.parent.focus(); } catch (e) { }
+    }
     function digit(e) {
         var c = e.keyCode;
         if (c >= 48 && c <= 57) return c - 48;
@@ -414,12 +420,12 @@ var RemoteKeys = (function () {
         switch (c) {
             case 37: act(arc ? "player:seek:-60" : "player:prev"); return;
             case 39: act(arc ? "player:seek:+60" : "player:next"); return;
-            case 38: forward = true; act("interaction:commit:message:keep"); return; // список каналов, канал играет фоном
+            case 38: release(); act("interaction:commit:message:keep"); return; // список каналов, канал играет фоном
             case 40: // программа передач канала — поверх панели плеера: закроют программу, панель скроется — придёт «fg»
-                forward = true; act("player:show");
+                release(); act("player:show");
                 setTimeout(function () { act("player:button:content:execute"); }, 300);
                 return;
-            case 13: forward = true; pass(e); return;                                  // панель плеера MSX
+            case 13: pass(e); release(); return;                                  // панель плеера MSX
         }
         pass(e);
     }
@@ -428,7 +434,7 @@ var RemoteKeys = (function () {
         scene: function (m) {
             if (!on) return;
             if (m === "fg") { forward = false; grab(); }
-            else if (m === "pl") forward = true;
+            else if (m === "pl") release();
         },
         start: function () {
             var P = TVXServices.urlParams;
