@@ -464,7 +464,7 @@
         act("playlist:data", { items: items });
     }
     /** Меню целиком другое (плейлист добавлен/удалён): reload:menu MSX не выполняет из полноэкранного раздела. */
-    function newMenu() { act("menu:" + req("start")); }
+    function newMenu() { act("menu:" + req("menu." + new Date().getTime())); } // уникальный id — иначе MSX берёт меню из кэша
     var exitAt = 0;
     function playerExit() {
         var now = new Date().getTime();
