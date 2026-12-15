@@ -1,0 +1,9 @@
+{
+    "name": "Кинозал",
+    "version": "1.0.0",
+    "parameter": "menu:request:interaction:start@http://veeiptv.duckdns.org/msx/kino.html",
+    "launcher": {
+        "image": "http://veeiptv.duckdns.org/msx/img/kino-tile.png",
+        "color": "#0F1420"
+    }
+}

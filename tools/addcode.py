@@ -2,6 +2,8 @@
 """Плейлист по коду для MSX-плеера.
 
     python tools/addcode.py <код> <название> <ссылка на плейлист> [--no-copy]
+    python tools/addcode.py --portal <код> <название> "portal::[key:КЛЮЧ]http://…/api/v1/"
+                                                   (плейлист-медиатека для «Кинозала»)
     python tools/addcode.py --check <код>          (проверить, что код есть, и показать название)
 
 Создаёт файл msx/codes/<id>.txt — зашифрованные название, ссылку и (по умолчанию) копию
@@ -63,7 +65,25 @@ def main(argv):
         if not os.path.exists(path):
             print("Код не найден"); return 1
         d = open_(key, open(path, encoding="ascii").read())
+        if d.get("t") == "portal":
+            print("Код есть: медиатека «%s» (для Кинозала)" % d["n"]); return 0
         print("Код есть: «%s», копия плейлиста: %s" % (d["n"], "%d каналов" % d["m"].count("#EXTINF") if d.get("m") else "нет"))
+        return 0
+    if argv and argv[0] == "--portal":
+        if len(argv) != 4:
+            print(__doc__); return 2
+        import re
+        code, name, link = argv[1:]
+        m = re.match(r"^portal::\[key:([^\]]+)\](https?://\S+)$", link.strip())
+        if not m:
+            print("Ожидается строка вида portal::[key:КЛЮЧ]http://адрес/api/v1/"); return 2
+        obj = {"n": name, "t": "portal", "u": m.group(2), "k": m.group(1)}
+        fid, key = derive(code)
+        os.makedirs(OUT, exist_ok=True)
+        path = os.path.join(OUT, fid + ".txt")
+        with open(path, "w", encoding="ascii", newline="") as f:
+            f.write(seal(key, obj))
+        print("Готово: msx/codes/%s.txt (медиатека «%s»)" % (fid, name))
         return 0
     copy = "--no-copy" not in argv
     argv = [a for a in argv if a != "--no-copy"]
