@@ -312,7 +312,7 @@
             type: "list", headline: "Плейлист", extension: CLOCK, cache: false,
             template: { type: "control", layout: "0,0,12,1" },
             items: [
-                { type: "space", icon: "playlist-play", label: "«" + esc(p ? p.n : "") + "»" },
+                { type: "space", label: "Название: «" + esc(p ? p.n : "") + "»" },
                 { type: "space", label: "{col:msx-white-soft}Другой плейлист можно добавить только после удаления этого.{col}" },
                 { icon: "delete", label: "Удалить плейлист", action: "content:" + req("pldel") }
             ]
@@ -463,6 +463,8 @@
         items[0].focus = true;
         act("playlist:data", { items: items });
     }
+    /** Меню целиком другое (плейлист добавлен/удалён): reload:menu MSX не выполняет из полноэкранного раздела. */
+    function newMenu() { act("menu:" + req("start")); }
     var exitAt = 0;
     function playerExit() {
         var now = new Date().getTime();
@@ -577,7 +579,7 @@
                 Root = null; rootError = null;
                 loadRoot(function (e2) {
                     // Сначала меню, потом сообщение: всплывающее окно «съедает» следующую команду MSX.
-                    act("reload:menu");
+                    newMenu();
                     setTimeout(function () {
                         if (e2) { rootError = e2; warn("Плейлист «" + d.n + "» добавлен, но медиатека не отвечает: " + e2); }
                         else ok("Плейлист добавлен: «" + d.n + "»");
@@ -608,7 +610,7 @@
                 return act("reload:menu");
             case "pldel":
                 Store.del("portal"); Root = null; rootError = null;
-                act("reload:menu");
+                newMenu();
                 return setTimeout(function () { ok("Плейлист удалён. Добавить новый — «Ввести код плейлиста»"); }, 800);
         }
     }
