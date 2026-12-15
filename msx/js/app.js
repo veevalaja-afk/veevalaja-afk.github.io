@@ -579,11 +579,11 @@
             "iptv:ch": String(i),
             "iptv:live": "1",
             "control:type": "extended",
-            // «Назад» из плеера — остановить видео; кнопка ☰ (на месте «скорости», рядом с ⏏) — в список, канал играет фоном. ⏏ в MSX не настраивается.
+            // «Назад» из плеера — остановить видео. На месте «скорости» (рядом с ⏏) — «Скрыть канал»; список каналов — стрелкой ▲. ⏏ в MSX не настраивается.
             "trigger:background": "interaction:commit:message:bgexit",
             // Видеоплагину: что сейчас на экране — только видео (fg) или панель плеера MSX (pl). Нужно для кнопок пульта.
             "trigger:foreground": "player:commit:message:fg", "trigger:player": "player:commit:message:pl",
-            "button:speed:display": "true", "button:speed:icon": "list", "button:speed:action": "interaction:commit:message:keep",
+            "button:speed:display": "true", "button:speed:icon": "visibility-off", "button:speed:action": "interaction:commit:message:hide." + i,
             "info:headline": esc(ch.n),
             "info:text": nowNextText(ch),
             "label:extension": "{ico:msx-red:fiber-manual-record} Эфир",
@@ -841,11 +841,11 @@
         var logo = Epg.logo(ch), r = {
             "iptv:ch": String(i),
             "control:type": "extended",
-            // «Назад» из плеера — остановить видео; кнопка ☰ (на месте «скорости», рядом с ⏏) — в список, канал играет фоном. ⏏ в MSX не настраивается.
+            // «Назад» из плеера — остановить видео. На месте «скорости» (рядом с ⏏) — «Скрыть канал»; список каналов — стрелкой ▲. ⏏ в MSX не настраивается.
             "trigger:background": "interaction:commit:message:bgexit",
             // Видеоплагину: что сейчас на экране — только видео (fg) или панель плеера MSX (pl). Нужно для кнопок пульта.
             "trigger:foreground": "player:commit:message:fg", "trigger:player": "player:commit:message:pl",
-            "button:speed:display": "true", "button:speed:icon": "list", "button:speed:action": "interaction:commit:message:keep",
+            "button:speed:display": "true", "button:speed:icon": "visibility-off", "button:speed:action": "interaction:commit:message:hide." + i,
             "info:headline": esc(ch.n) + " — " + dayLabel(dayOf(p[0])).toLowerCase() + " " + hm(p[0]) + "–" + hm(p[0] + p[1]),
             "info:text": "{col:msx-white}" + esc(p[2]) + "{col}" + (p[3] ? "{br}" + esc(p[3]) : ""),
             "label:extension": "{ico:history} Архив",
@@ -962,7 +962,7 @@
                         "{ico:live-tv} OK на канале — смотреть. В списке каналов: долгое OK — добавить / убрать из избранного.{br}В плеере: ◄ ► — соседние каналы, ▲ — список, ▼ — программа, цифры — номер канала, OK — панель,{br}",
                         "{ico:event-note} кнопка «программа» в панели — передачи по дням: ● эфир, {ico:history} запись, {ico:schedule} будущая.{br}",
                         "{ico:star} Избранное — кнопка ★ в панели плеера или в программе канала; номера — Настройки → «Редактировать избранное». Категории скрываются в настройках.{br}",
-                        "{ico:list} Кнопка ☰ в панели плеера — список каналов поверх идущего канала, «Назад» его скрывает. «Назад» в плеере — выйти и остановить.{br}",
+                        "{ico:visibility-off} Кнопка рядом с ⏏ в панели плеера — скрыть канал. ▲ — список каналов поверх идущего канала, «Назад» его скрывает. «Назад» в плеере — выйти и остановить.{br}",
                         EFIR_APP ? "{ico:live-tv} Бесплатные открытые трансляции; если канал не идёт, плеер сам пробует запасную линию.{br}{br}" :
                             "{ico:playlist-play} Плейлистов может быть несколько: «Плейлисты» → «Добавить», ссылка вводится с пульта.{br}{br}",
                         "Программа передач: epg.one, обновляется каждые 3 часа."
@@ -1221,7 +1221,7 @@
                 ch = PL.channels[d.i];
                 if (hiddenChannels().indexOf(ch.u) < 0) toggleList("hc", ch.u);
                 ok("Канал скрыт. Вернуть — Настройки → Скрытые каналы");
-                act("[back|reload:menu]");
+                act(d.p ? "reload:menu" : "[back|reload:menu]"); // из панели плеера — канал продолжает играть
                 break;
             case "tg":
                 on = toggleList("hg", PL.groups[d.g]);
@@ -1291,7 +1291,7 @@
 
     /* ------------------------ Обработчик MSX ------------------------------ */
     var lastList = null; // последний открытый список каналов (id запроса)
-    var keepUntil = 0; // нажата ☰ — следующий уход плеера в фон не останавливает видео
+    var keepUntil = 0; // открыт список по ▲ — следующий уход плеера в фон не останавливает видео
     function Handler() {
         this.init = function () { };
         this.ready = function () { };
@@ -1303,8 +1303,10 @@
             // Кнопки плеера: «interaction:commit:message:fav.N» (данные-объект в свойствах плеера не передать).
             m = /^fav\.(\d+)$/.exec(data && typeof data.message === "string" ? data.message : "");
             if (m) return command({ a: "fav", i: parseInt(m[1], 10), p: 1 });
+            m = /^hide\.(\d+)$/.exec(data && typeof data.message === "string" ? data.message : "");
+            if (m) return command({ a: "hidech", i: parseInt(m[1], 10), p: 1 });
             if (data && data.message === "keep") {
-                // ☰: открываем список каналов из плеера (видео уходит в фон). MSX помнит, что страница
+                // ▲ (видеоплагин): открываем список каналов из плеера (видео уходит в фон). MSX помнит, что страница
                 // открыта из плеера, и «Назад» с неё возвращает к каналу на весь экран — просто скрывает список.
                 keepUntil = new Date().getTime() + 5000;
                 if (lastList) act("content:request:interaction:" + lastList + "@" + SELF);
