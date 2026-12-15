@@ -571,7 +571,7 @@
         setTimeout(function () {
             var k;
             try { k = Code.derive(code); } catch (e) { return warn("Ошибка: " + e.message); }
-            xhr("GET", BASE + "codes/" + k.id + ".txt?t=" + new Date().getTime(), null, function (err, text) {
+            xhr("GET", BASE + "codes/k/" + k.id + ".txt?t=" + new Date().getTime(), null, function (err, text) {
                 var d;
                 if (err) return warn(/404/.test(err) ? "Код не найден" : "Не удалось проверить код: " + err);
                 try { d = Code.open(k.key, text); } catch (e) { return warn("Код не подошёл"); }

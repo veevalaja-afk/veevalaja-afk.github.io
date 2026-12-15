@@ -128,4 +128,4 @@ RuTV: Первый, Россия 1/24/К, НТВ, НТВ +1, Звезда, МИ�
     python tools/addcode.py --portal <код> <название> "portal::[key:КЛЮЧ]http://адрес/api/v1/"
 
 Файлы: `msx/kino.html` + `msx/js/kino.js` (приложение), `msx/kvideo.html` + `msx/js/kvideo.js` (плеер),
-`kino/msx/start.json` (старт).
+`kino/msx/start.json` (старт). Коды Кинозала лежат отдельно — `msx/codes/k/`, поэтому одно слово может быть кодом и здесь, и в IPTV Player.

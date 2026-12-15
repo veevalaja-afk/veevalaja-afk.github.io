@@ -6,7 +6,7 @@
                                                    (плейлист-медиатека для «Кинозала»)
     python tools/addcode.py --check <код>          (проверить, что код есть, и показать название)
 
-Создаёт файл msx/codes/<id>.txt — зашифрованные название, ссылку и (по умолчанию) копию
+Создаёт файл msx/codes/<id>.txt (для «Кинозала» — msx/codes/k/<id>.txt) — зашифрованные название, ссылку и (по умолчанию) копию
 самого плейлиста. Копия нужна, когда сервер плейлиста не даёт браузеру его читать
 (например, дважды шлёт Access-Control-Allow-Origin) — тогда плеер берёт её.
 
@@ -21,6 +21,7 @@ import base64, hashlib, json, os, sys, urllib.request
 SALT = b"veeiptv-code-v1"
 ITER = 20000
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "msx", "codes")
+KOUT = os.path.join(OUT, "k")  # коды «Кинозала» отдельно: то же слово может быть кодом и в IPTV Player
 
 
 def derive(code):
@@ -61,13 +62,17 @@ def fetch(url):
 def main(argv):
     if len(argv) == 2 and argv[0] == "--check":
         fid, key = derive(argv[1])
+        found = 0
         path = os.path.join(OUT, fid + ".txt")
-        if not os.path.exists(path):
+        if os.path.exists(path):
+            d = open_(key, open(path, encoding="ascii").read()); found = 1
+            print("IPTV Player: «%s», копия плейлиста: %s" % (d["n"], "%d каналов" % d["m"].count("#EXTINF") if d.get("m") else "нет"))
+        path = os.path.join(KOUT, fid + ".txt")
+        if os.path.exists(path):
+            d = open_(key, open(path, encoding="ascii").read()); found = 1
+            print("Кинозал: медиатека «%s»" % d["n"])
+        if not found:
             print("Код не найден"); return 1
-        d = open_(key, open(path, encoding="ascii").read())
-        if d.get("t") == "portal":
-            print("Код есть: медиатека «%s» (для Кинозала)" % d["n"]); return 0
-        print("Код есть: «%s», копия плейлиста: %s" % (d["n"], "%d каналов" % d["m"].count("#EXTINF") if d.get("m") else "нет"))
         return 0
     if argv and argv[0] == "--portal":
         if len(argv) != 4:
@@ -79,11 +84,12 @@ def main(argv):
             print("Ожидается строка вида portal::[key:КЛЮЧ]http://адрес/api/v1/"); return 2
         obj = {"n": name, "t": "portal", "u": m.group(2), "k": m.group(1)}
         fid, key = derive(code)
-        os.makedirs(OUT, exist_ok=True)
-        path = os.path.join(OUT, fid + ".txt")
+        os.makedirs(KOUT, exist_ok=True)
+        path = os.path.join(KOUT, fid + ".txt")
+        was = os.path.exists(path)
         with open(path, "w", encoding="ascii", newline="") as f:
             f.write(seal(key, obj))
-        print("Готово: msx/codes/%s.txt (медиатека «%s»)" % (fid, name))
+        print("%s: msx/codes/k/%s.txt (медиатека «%s»)" % ("Заменён" if was else "Готово", fid, name))
         return 0
     copy = "--no-copy" not in argv
     argv = [a for a in argv if a != "--no-copy"]
