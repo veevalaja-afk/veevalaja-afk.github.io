@@ -566,7 +566,8 @@
     function codeSubmit(code) {
         if (!code) return warn("Введите код");
         if (portal()) return warn("Сначала удалите текущий плейлист");
-        info("Проверка кода…");
+        // Не всплывающим окном: оно «съедает» следующую команду MSX (смену меню).
+        act("update:content:kv", { text: kbShown() + "{br}{txt:msx-white-soft:Проверка кода…}" });
         setTimeout(function () {
             var k;
             try { k = Code.derive(code); } catch (e) { return warn("Ошибка: " + e.message); }
