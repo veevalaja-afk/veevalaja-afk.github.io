@@ -342,17 +342,17 @@
             items: [
                 { icon: "theaters", label: "Жанр: " + esc(g), action: "content:" + req("pick.g") },
                 { icon: "date-range", label: "Год: " + esc(y), action: "content:" + req("pick.y") },
-                { icon: "check", label: "Показать", action: "content:" + req("flt") },
+                { icon: "check", label: "Показать", action: "interaction:commit", data: { a: "fshow" } },
                 { icon: "clear", label: "Сбросить фильтр", action: "interaction:commit", data: { a: "freset" } }
             ]
         };
     }
     function pickContent(kind) {
         var list = kind === "g" ? Root.genres : Root.years, cur = kind === "g" ? Filter.g : Filter.y, items = [], i;
-        items.push({ icon: cur < 0 ? "radio-button-checked" : "radio-button-unchecked", label: "Любой", action: "interaction:commit", data: { a: "fset", k: kind, i: -1 }, focus: cur < 0 });
+        items.push({ icon: cur < 0 ? "radio-button-checked" : "radio-button-unchecked", label: "Любой", action: "interaction:commit", data: { a: "fset", w: kind, i: -1 }, focus: cur < 0 });
         for (i = 0; i < list.length; i++) items.push({
             icon: cur === i ? "radio-button-checked" : "radio-button-unchecked", label: esc(list[i].title),
-            action: "interaction:commit", data: { a: "fset", k: kind, i: i }, focus: cur === i
+            action: "interaction:commit", data: { a: "fset", w: kind, i: i }, focus: cur === i
         });
         return { type: "list", headline: kind === "g" ? "Жанр" : "Год", extension: CLOCK, cache: false, template: { type: "control", layout: "0,0,6,1" }, items: items };
     }
@@ -594,8 +594,11 @@
                 ok("Убрано из истории");
                 return act("[back|reload:content]");
             case "fset":
-                if (d.k === "g") Filter.g = d.i; else Filter.y = d.i;
+                if (d.w === "g") Filter.g = d.i; else Filter.y = d.i;
                 return act("[back|reload:content]");
+            case "fshow":
+                if (!filterOn()) return warn("Выберите жанр или год");
+                return act("content:" + req("flt"));
             case "freset":
                 Filter.g = -1; Filter.y = -1;
                 ok("Фильтр сброшен");
