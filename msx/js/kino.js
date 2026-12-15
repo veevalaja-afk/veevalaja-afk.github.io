@@ -493,7 +493,7 @@
             type: "list", headline: esc(t), extension: CLOCK, cache: false,
             template: { type: "control", layout: "0,0,8,1" },
             items: [
-                { type: "space", label: "Убрать из «Продолжить просмотр»? Отметки просмотра тоже сбросятся." },
+                { type: "space", label: "Убрать из истории? Отметки просмотра сбросятся." },
                 { icon: "delete", label: "Убрать", action: "interaction:commit", data: { a: "forget", fid: fid } },
                 { icon: "close", label: "Отмена", action: "back", focus: true }
             ]
@@ -576,9 +576,12 @@
                 Store.set("portal", { n: d.n, u: d.u, k: d.k });
                 Root = null; rootError = null;
                 loadRoot(function (e2) {
-                    if (e2) { rootError = e2; warn("Плейлист «" + d.n + "» добавлен, но медиатека не отвечает: " + e2); }
-                    else ok("Плейлист добавлен: «" + d.n + "»");
-                    setTimeout(function () { act("reload"); }, 1200); // меню целиком другое — перезапуск
+                    // Сначала меню, потом сообщение: всплывающее окно «съедает» следующую команду MSX.
+                    act("reload:menu");
+                    setTimeout(function () {
+                        if (e2) { rootError = e2; warn("Плейлист «" + d.n + "» добавлен, но медиатека не отвечает: " + e2); }
+                        else ok("Плейлист добавлен: «" + d.n + "»");
+                    }, 800);
                 });
             });
         }, 60);
@@ -605,8 +608,8 @@
                 return act("reload:menu");
             case "pldel":
                 Store.del("portal"); Root = null; rootError = null;
-                ok("Плейлист удалён. Добавить новый — «Ввести код плейлиста»");
-                return setTimeout(function () { act("reload"); }, 1200);
+                act("reload:menu");
+                return setTimeout(function () { ok("Плейлист удалён. Добавить новый — «Ввести код плейлиста»"); }, 800);
         }
     }
 
