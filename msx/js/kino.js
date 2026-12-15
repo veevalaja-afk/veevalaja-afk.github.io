@@ -281,7 +281,7 @@
         }
         m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });
         m.push({ icon: "tune", label: filterOn() ? "Фильтр ✓" : "Фильтр", data: req("filter") });
-        if (history().length) m.push({ icon: "history", label: "Продолжить просмотр", extensionLabel: String(history().length), data: req("hist") });
+        m.push({ icon: "history", label: "Продолжить просмотр", data: req("hist") });
         if (Root) {
             m.push({ type: "separator", label: "Категории" });
             for (i = 0; i < Root.cats.length; i++) m.push({ icon: "movie", label: esc(Root.cats[i].title), data: req("cat." + i) });
@@ -431,7 +431,7 @@
         return { type: "pages", headline: esc(it.title), extension: CLOCK, cache: false, pages: [{ items: page1 }].concat(pages) };
     }
     function btn(layout, icon, label, a, focus) {
-        var o = { type: "button", layout: layout, icon: icon, label: label, action: a.action, data: a.data };
+        var o = { type: "button", layout: layout, label: "{ico:" + icon + "} " + label, action: a.action, data: a.data };
         if (focus) o.focus = true;
         return o;
     }
@@ -574,7 +574,7 @@
                 loadRoot(function (e2) {
                     if (e2) { rootError = e2; warn("Плейлист «" + d.n + "» добавлен, но медиатека не отвечает: " + e2); }
                     else ok("Плейлист добавлен: «" + d.n + "»");
-                    act("reload:menu");
+                    setTimeout(function () { act("reload"); }, 1200); // меню целиком другое — перезапуск
                 });
             });
         }, 60);
@@ -599,7 +599,7 @@
             case "pldel":
                 Store.del("portal"); Root = null; rootError = null;
                 ok("Плейлист удалён. Добавить новый — «Ввести код плейлиста»");
-                return act("reload:menu");
+                return setTimeout(function () { act("reload"); }, 1200);
         }
     }
 
