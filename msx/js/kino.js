@@ -196,6 +196,10 @@
     }
 
     var Root = null; // { cats:[{title, request}], genres:[…], years:[…] }
+    /** Своя категория портала «Продолжить просмотр» (список на сервере, удалить из него нельзя) — у нас своя история. */
+    function serverHistory(c) {
+        return (c.request && c.request.fid === 10001) || /^\s*продолжить просмотр\s*$/i.test(c.title || "");
+    }
     function loadRoot(cb) {
         if (Root) return cb(null);
         api({}, function (err, d) {
@@ -203,7 +207,7 @@
             if (err) return cb(err);
             Root = { cats: [], genres: [], years: [] };
             items = d.items || [];
-            for (i = 0; i < items.length; i++) if (items[i].type === "category") Root.cats.push({ title: items[i].title, request: items[i].request });
+            for (i = 0; i < items.length; i++) if (items[i].type === "category" && !serverHistory(items[i])) Root.cats.push({ title: items[i].title, request: items[i].request });
             g = (d.controls && d.controls.filters) || [];
             for (i = 0; i < g.length; i++) {
                 opts = [];
