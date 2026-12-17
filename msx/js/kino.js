@@ -288,7 +288,7 @@
         var p = portal(), m = [], i;
         if (!p) {
             return {
-                logo: LOGO, logoSize: "large", headline: "Кинозал", extension: CLOCK, background: BG, style: "flat-separator", menu: [
+                logo: LOGO, logoSize: "large", headline: "Кинозал", cache: false, extension: CLOCK, background: BG, style: "flat-separator", menu: [
                     { icon: "vpn-key", label: "Ввести код плейлиста", data: req("kbd.code") },
                     { icon: "help-outline", label: "О программе", data: req("about") }
                 ]
@@ -305,7 +305,7 @@
         m.push({ icon: "playlist-play", label: "Плейлист", extensionLabel: esc(p.n), data: req("pl") });
         m.push({ icon: "settings", label: "Настройки", data: req("settings") });
         m.push({ icon: "help-outline", label: "О программе", data: req("about") });
-        return { logo: LOGO, logoSize: "large", headline: "Кинозал", extension: CLOCK, background: BG, style: "flat-separator", menu: m };
+        return { logo: LOGO, logoSize: "large", headline: "Кинозал", cache: false, extension: CLOCK, background: BG, style: "flat-separator", menu: m };
     }
     var rootError = null;
     function errorContent(text) {
