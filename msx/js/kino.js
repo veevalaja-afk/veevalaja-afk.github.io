@@ -66,6 +66,13 @@
         return { type: it.type, title: it.title, img: it.img || "", fid: it.fid, year: it.year || 0, fhd: !!it.fhd, "4k": !!it["4k"], hdr: !!it.hdr };
     }
 
+    /* ------------- Часы поверх видео (как в IPTV Player, рисует kvideo.js) ------------- */
+    var CLOCK_POS = ["tl", "tr", "bl", "br"];
+    var CLOCK_NAMES = { tl: "слева вверху", tr: "справа вверху", bl: "слева внизу", br: "справа внизу" };
+    function clockOn() { return Store.get("clock", false) === true; }
+    function clockPos() { var p = Store.get("clockpos", "tr"); return CLOCK_POS.indexOf(p) < 0 ? "tr" : p; }
+    function clockParam() { return clockOn() ? "&clk=" + clockPos() : ""; }
+
     /* ------------------------ Код (как в IPTV Player) ---------------------- */
     var Code = (function () {
         var K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -292,6 +299,7 @@
         } else m.push({ icon: "error", label: "Медиатека недоступна", data: errorContent(rootError || "нет связи") });
         m.push({ type: "separator" });
         m.push({ icon: "playlist-play", label: "Плейлист", extensionLabel: esc(p.n), data: req("pl") });
+        m.push({ icon: "settings", label: "Настройки", data: req("settings") });
         m.push({ icon: "help-outline", label: "О программе", data: req("about") });
         return { logo: LOGO, logoSize: "large", headline: "Кинозал", extension: CLOCK, background: BG, style: "flat-separator", menu: m };
     }
@@ -318,6 +326,16 @@
             ]
         };
     }
+    function settingsContent() {
+        return {
+            type: "list", headline: "Настройки", extension: CLOCK, cache: false,
+            template: { type: "control", layout: "0,0,12,1" },
+            items: [
+                { id: "clock", icon: "schedule", label: "Часы на экране плеера", extensionLabel: clockOn() ? "вкл" : "выкл", action: "interaction:commit", data: { a: "clock" } },
+                { id: "clockpos", icon: "open-with", label: "Где показывать часы", extensionLabel: CLOCK_NAMES[clockPos()], action: "interaction:commit", data: { a: "clockpos" } }
+            ]
+        };
+    }
     function aboutContent() {
         return {
             type: "list", headline: "О программе", extension: CLOCK,
@@ -327,6 +345,7 @@
                 { type: "space", label: "Слева: поиск, фильтр (жанр и годы), «Продолжить просмотр», категории." },
                 { type: "space", label: "Плеер: OK — пауза, ◄ ► — перемотка (держать — быстрее), ▲ ▼ — качество и звук, Назад — выход." },
                 { type: "space", label: "Качество по умолчанию — максимальное. Место остановки запоминается, серии идут подряд." },
+                { type: "space", label: "Часы поверх фильма: «Настройки» — включить и выбрать угол экрана." },
                 { type: "space", label: "Убрать из истории: удерживать OK на постере в «Продолжить просмотр» или кнопка в карточке." },
                 { type: "space", label: "Плейлист добавляется кодом; видно только его название." }
             ]
@@ -454,7 +473,7 @@
                 playerLabel: esc(Det.eps.length ? e.title : it.title),
                 image: it.img || null,
                 action: "video:plugin:" + KVIDEO + "?url=" + encodeURIComponent(e.url) +
-                    "&t=" + encodeURIComponent(Det.eps.length ? it.title + " — " + e.title : it.title) +
+                    clockParam() + "&t=" + encodeURIComponent(Det.eps.length ? it.title + " — " + e.title : it.title) +
                     "&fid=" + e.fid + (Det.eps.length ? "&s=" + it.fid : "") + (start ? "&pos=" + start : "") + (k + 1 < list.length ? "&nx=1" : ""),
                 // «Назад» в плеере на Android до страницы не доходит — MSX уводит плеер в фон: закрываем его и обновляем карточку.
                 properties: { "trigger:background": "interaction:commit:message:kexit" }
@@ -592,6 +611,7 @@
 
     /* ------------------------------ Команды ------------------------------- */
     function command(d) {
+        var v;
         switch (d.a) {
             case "ok": return okPress(d.fid);
             case "play": return play(d.i, !!d.s);
@@ -609,6 +629,16 @@
                 Filter.g = -1; Filter.y = -1;
                 ok("Фильтр сброшен");
                 return act("reload:menu");
+            case "clock":
+                v = !clockOn();
+                Store.set("clock", v);
+                act("update:content:clock", { extensionLabel: v ? "вкл" : "выкл" });
+                return ok(v ? "Часы включены" : "Часы выключены");
+            case "clockpos":
+                v = CLOCK_POS[(CLOCK_POS.indexOf(clockPos()) + 1) % CLOCK_POS.length];
+                Store.set("clockpos", v);
+                act("update:content:clockpos", { extensionLabel: CLOCK_NAMES[v] });
+                return ok("Часы: " + CLOCK_NAMES[v]);
             case "pldel":
                 Store.del("portal"); Root = null; rootError = null;
                 newMenu();
@@ -691,6 +721,8 @@
                                 { icon: "close", label: "Отмена", action: "back", focus: true }
                             ]
                         });
+                    case "settings":
+                        return callback(settingsContent());
                     case "about":
                         return callback(aboutContent());
                 }

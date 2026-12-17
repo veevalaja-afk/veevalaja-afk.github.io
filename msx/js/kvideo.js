@@ -6,6 +6,7 @@
  * Качество по умолчанию — максимальное. Выбор качества и озвучки — общий для всех фильмов (localStorage).
  * Позиция просмотра пишется в localStorage («kino.pos.<fid>») — её читает меню (kino.js).
  * Параметры: ?url=<master.m3u8>&t=<название>&fid=<id>&s=<id сериала>&pos=<с>&nx=1 (есть следующая серия)
+ *            &clk=tl|tr|bl|br — часы в углу экрана (нет параметра — выключены)
  */
 function KinoVideo() {
     var P = TVXServices.urlParams;
@@ -39,7 +40,16 @@ function KinoVideo() {
 
     /* ------------------------------- Экран -------------------------------- */
     function $(id) { return document.getElementById(id); }
-    function show(id, on) { var el = $(id); if (el) el.className = on ? "" : "hide"; }
+    function show(id, on) {
+        var el = $(id);
+        if (el) el.className = on ? "" : "hide";
+        if (id === "panel") liftClock(on);
+    }
+    /** Нижние часы на время показа панели поднимаем над ней. */
+    function liftClock(on) {
+        var c = $("clock");
+        if (c && (c.className === "bl" || c.className === "br")) c.style.bottom = on ? $("panel").offsetHeight + Math.round(window.innerHeight * 0.02) + "px" : "";
+    }
     function two(n) { return (n < 10 ? "0" : "") + n; }
     function time(s) {
         s = Math.max(0, Math.floor(s || 0));
@@ -377,7 +387,23 @@ function KinoVideo() {
     };
 }
 
+/** Системное время поверх видео: ?clk=tl|tr|bl|br (нет параметра — часы выключены). Как в video.js. */
+function startClock() {
+    var m = /[?&]clk=(tl|tr|bl|br)(&|$)/.exec(window.location.search), el = document.getElementById("clock");
+    if (!m || !el) return;
+    el.className = m[1];
+    el.style.display = "block";
+    function two(n) { return (n < 10 ? "0" : "") + n; }
+    function tick() {
+        var d = new Date();
+        el.innerHTML = two(d.getHours()) + ":" + two(d.getMinutes());
+        setTimeout(tick, 1000 * (60 - d.getSeconds()) + 50);
+    }
+    tick();
+}
+
 TVXPluginTools.onReady(function () {
+    startClock();
     TVXVideoPlugin.setupPlayer(new KinoVideo());
     TVXVideoPlugin.init();
 });
