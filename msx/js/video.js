@@ -9,7 +9,7 @@
  * 4) &nat=<ссылка> — линия, которую браузер не загрузит (RuTube, НТВ): когда свои линии кончились,
  *    отдаём её встроенному плееру MSX.
  * 5) &keys=1 — кнопки пульта обрабатывает плагин (см. RemoteKeys): ◄► — соседние каналы
- *    (&arc=1 — запись: перемотка ∓1 мин), ▲ — список каналов, ▼ — программа передач, цифры — номер канала.
+ *    (&arc=1 — запись: перемотка ∓1 мин), ▲ — к меню (канал играет фоном), ▼ — программа передач, цифры — номер канала.
  * Параметры: ?url=<поток>&e=auto|native&alt=…&nat=…&keys=1&arc=1
  */
 function IptvVideo() {
@@ -420,7 +420,7 @@ var RemoteKeys = (function () {
         switch (c) {
             case 37: act(arc ? "player:seek:-60" : "player:prev"); return;
             case 39: act(arc ? "player:seek:+60" : "player:next"); return;
-            case 38: release(); act("interaction:commit:message:keep"); return; // список каналов, канал играет фоном
+            case 38: release(); act("interaction:commit:message:keep"); return; // остановить канал и вернуться в меню категории
             case 40: // программа передач канала — поверх панели плеера: закроют программу, панель скроется — придёт «fg»
                 release(); act("player:show");
                 setTimeout(function () { act("player:button:content:execute"); }, 300);
@@ -432,6 +432,8 @@ var RemoteKeys = (function () {
     return {
         /** На экране только видео (fg) — кнопки снова наши; панель или окно MSX — отдаём кнопки MSX. */
         scene: function (m) {
+            // Снова только видео — сказать интерактивному плагину, что меню поверх плеера (▲) закрыто.
+            if (m === "fg") act("interaction:commit:message:fg");
             if (!on) return;
             if (m === "fg") { forward = false; grab(); }
             else if (m === "pl") release();

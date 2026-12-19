@@ -7,11 +7,13 @@
 (function () {
     "use strict";
 
-    var VERSION = "1.0.0";
+    var VERSION = "1.1.0";
     var BASE = window.location.href.replace(/[?#].*$/, "").replace(/[^\/]*$/, "");
     var SELF = window.location.href.replace(/[?#].*$/, ""); // plugin.html (или тестовая копия)
     /* Оформление как в Android-версии: тёмно-синий фон, карточки #262E42, акцент красный. */
-    var BG = BASE + "img/bg.png";
+    // ?v= — MSX запоминает картинки (в 0.4.0–0.6.0 они были битыми), с версией в адресе берёт заново.
+    var IMGV = "?v=" + VERSION;
+    var BG = BASE + "img/bg.png" + IMGV;
     var C = { card: "#262E42", logo: "#1B2233", panel: "rgba(22,29,46,0.92)", bar: "#DDE2EE", barBack: "#4A5470", accent: "#E53935" };
     var EPG = BASE.replace(/msx\/$/, "") + "epg/";
     var CLOCK = "{ico:access-time} {now:time:hh:mm}";
@@ -364,12 +366,48 @@
     function isFav(ch) { return favs().indexOf(ch.u) >= 0; }
     /** Каналы, которые всегда открываются в VLC (например, HEVC: в HLS.js у них нет картинки). */
     function isExt(ch) { return ANDROID && Store.get(per("ext"), []).indexOf(ch.u) >= 0; }
-    /** Избранное текущего плейлиста по порядку: индексы каналов (номер в избранном = позиция + 1). */
+    /**
+     * Папки избранного. Канал лежит в своей категории плейлиста; в «Редактировать избранное» её можно
+     * сменить — тогда в per("favg") запоминается { ссылка: название категории }.
+     */
+    function favGroupMap() { return Store.get(per("favg"), {}); }
+    function favFolder(i, map) {
+        var g = (map || favGroupMap())[PL.channels[i].u], k = g == null ? -1 : PL.groups.indexOf(g);
+        return k >= 0 ? k : PL.channels[i].g;
+    }
+    /**
+     * Избранное текущего плейлиста по порядку: индексы каналов (номер в избранном = позиция + 1).
+     * Порядок — по папкам (как категории в плейлисте), внутри папки — как сохранено.
+     */
     function favIds() {
-        var fl = favs(), r = [], i, x;
-        for (i = 0; i < fl.length; i++) { x = indexByUrl(fl[i]); if (x >= 0) r.push(x); }
+        var fl = favs(), map = favGroupMap(), r = [], i, x;
+        for (i = 0; i < fl.length; i++) { x = indexByUrl(fl[i]); if (x >= 0) r.push({ i: x, f: favFolder(x, map), k: i }); }
+        // Пока избранных мало (без папок) — порядок как сохранён, иначе — по папкам.
+        if (r.length > FAV_FLAT) r.sort(function (a, b) { return a.f - b.f || a.k - b.k; });
+        for (i = 0; i < r.length; i++) r[i] = r[i].i;
         return r;
     }
+    /** Сохранить избранное в порядке ids (каналы, которых нет в плейлисте, — в конце). */
+    function favStore(ids) {
+        var fl = favs(), out = [], k;
+        for (k = 0; k < ids.length; k++) out.push(PL.channels[ids[k]].u);
+        for (k = 0; k < fl.length; k++) if (indexByUrl(fl[k]) < 0) out.push(fl[k]);
+        Store.set(per("fav"), out);
+    }
+    /** Папки избранного по порядку: [{ g: категория, ids: каналы, from: номер первого канала }]. */
+    function favFolders() {
+        var ids = favIds(), map = favGroupMap(), r = [], k, f, last = null;
+        for (k = 0; k < ids.length; k++) {
+            f = favFolder(ids[k], map);
+            if (!last || last.g !== f) { last = { g: f, ids: [], from: k + 1 }; r.push(last); }
+            last.ids.push(ids[k]);
+        }
+        return r;
+    }
+    /** Папки показываем, если избранных больше FAV_FLAT и они из разных категорий; иначе — один список. */
+    var FAV_FLAT = 10;
+    function favUseFolders(ff) { var n = 0, k; for (k = 0; k < ff.length; k++) n += ff[k].ids.length; return ff.length > 1 && n > FAV_FLAT; }
+    function favFolderOf(ff, i) { for (var k = 0; k < ff.length; k++) if (ff[k].ids.indexOf(i) >= 0) return ff[k]; return null; }
     /**
      * Ставит канал i на номер n в избранном. Если номер занят каналом other — other встаёт сразу
      * следующим (№ n+1), остальные сдвигаются, сохраняя порядок. Каналы, которых нет в плейлисте, — в конце.
@@ -380,10 +418,8 @@
         order = [i]; if (other != null && other >= 0 && other !== i) order.push(other);
         n = Math.max(1, Math.min(n, rest.length + 1));
         rest.splice.apply(rest, [n - 1, 0].concat(order));
-        for (k = 0; k < rest.length; k++) rest[k] = PL.channels[rest[k]].u;
-        for (k = 0; k < fl.length; k++) if (indexByUrl(fl[k]) < 0) rest.push(fl[k]);
-        Store.set(per("fav"), rest);
-        return n;
+        favStore(rest);
+        return favIds().indexOf(i) + 1; // папки держат канал в своей папке — номер мог сдвинуться
     }
     function hiddenGroups() { return Store.get(per("hg"), []); }
     function hiddenChannels() { return Store.get(per("hc"), []); }
@@ -401,9 +437,11 @@
         return -1;
     }
     function toggleList(key, value) {
-        var l = Store.get(per(key), []), p = l.indexOf(value);
+        var l = Store.get(per(key), []), p = l.indexOf(value), map;
         if (p >= 0) l.splice(p, 1); else l.push(value);
         Store.set(per(key), l);
+        // Убрали из избранного — забыть и выбранную для него папку.
+        if (key === "fav" && p >= 0) { map = favGroupMap(); if (map[value] != null) { delete map[value]; Store.set(per("favg"), map); } }
         return p < 0;
     }
 
@@ -589,7 +627,7 @@
             "iptv:live": "1",
             "control:type": "extended",
             // «Назад» из плеера — остановить видео. На месте «скорости» (рядом с ⏏) — «Скрыть канал»; список каналов — стрелкой ▲. ⏏ в MSX не настраивается.
-            "trigger:background": "interaction:commit:message:bgexit",
+            "trigger:background": "interaction:commit:message:bgexit", "trigger:active": "interaction:commit:message:tact",
             // Видеоплагину: что сейчас на экране — только видео (fg) или панель плеера MSX (pl). Нужно для кнопок пульта.
             "trigger:foreground": "player:commit:message:fg", "trigger:player": "player:commit:message:pl",
             "button:speed:display": "true", "button:speed:icon": "visibility-off", "button:speed:action": "interaction:commit:message:hide." + i,
@@ -620,18 +658,16 @@
             titleFooter: nn.cur ? "{col:msx-white-soft}" + hm(nn.cur[0]) + "{col} " + oneLine(esc(nn.cur[2]), FOOTER_MAX) : (ch.a > 0 ? "{ico:history} архив " + ch.a + " дн." : ""),
             image: logo || null,
             imageFiller: "fit",
-            playerLabel: num + ". " + esc(ch.n),
-            properties: liveProps(ch, i),
+            // Кнопки плеера (properties) и ссылку на поток в карточку не кладём: они нужны только
+            // при OK, и playFromList строит их сам. Так список в несколько раз меньше.
             // В фокусе — программа канала в колонке справа (как в Android-версии).
             selection: { action: "interaction:commit", data: { a: "sel", i: i } }
         };
-        setPlay(it, ch.u, ch, liveLine(ch));
         if (isExt(ch) && playerMode() !== "ext") it.title += " {ico:msx-white-soft:open-in-new}";
         if (!logo) it.icon = "live-tv";
         if (nn.cur) it.progress = Math.max(0, Math.min(1, (t - nn.cur[0]) / nn.cur[1]));
         if (last) it.focus = true;
         // OK сначала приходит к нам (см. okPress): короткое — смотреть, долгое — избранное.
-        it.play = it.action; it.playData = it.data;
         it.action = "interaction:commit"; it.data = { a: "ok", i: i };
         return it;
     }
@@ -661,17 +697,49 @@
     }
     function playFromList(i) {
         var items = [], k, src, it, start = null;
+        // Меню поверх плеера (▲): сначала закрыть его — иначе страницы копились бы под плеером.
+        var fromOver = overOpen;
+        overOpen = false;
+        // Этот канал уже играет фоном — просто вернуть его на весь экран.
+        if (i === playingCh && !fromOver) return act("player:show");
         for (k = 0; k < shownList.length; k++) {
             src = shownList[k];
-            if (!src.play) continue;
-            it = { title: src.title, playerLabel: src.playerLabel, image: src.image, icon: src.icon, properties: src.properties, action: src.play, data: src.playData };
-            if (src.id === "c" + i) { it.focus = true; start = src; }
+            if (!/^c\d+$/.test(src.id || "")) continue;
+            if (src.id === "c" + i) { it = playItem(src); it.focus = true; start = it; }
+            else it = lazyItem(src);
             items.push(it);
         }
         if (!start) return;
-        if (!/^(video|audio):/.test(start.play)) return act(start.play, start.playData); // VLC и т.п.
+        if (!/^(video|audio):/.test(start.action)) return act(start.action, start.data); // VLC и т.п.
         act("playlist:data", { items: items });
     }
+    /** Пункт для плеера из карточки списка: кнопки плеера и ссылка — по свежей программе. */
+    function playItem(src) {
+        var i = parseInt(src.id.substring(1), 10), ch = PL.channels[i], num = src.title.replace(/\..*$/, "");
+        var it = { title: src.title, playerLabel: num + ". " + esc(ch.n), image: src.image, icon: src.icon, properties: liveProps(ch, i) };
+        return setPlay(it, ch.u, ch, liveLine(ch));
+    }
+    /**
+     * Соседний канал для плеера — без ссылки и кнопок: MSX спросит их у нас (resolve), только когда
+     * на этот канал переключатся. Раньше на категорию в 554 канала в плеер уходило ~785 КБ.
+     * Каналы «во внешнем плеере» (VLC) — целиком: resolve умеет только видео.
+     */
+    function lazyItem(src) {
+        var i = parseInt(src.id.substring(1), 10), ch = PL.channels[i];
+        if (playerMode() === "ext" || isExt(ch)) return playItem(src);
+        return { title: src.title, playerLabel: src.title.replace(/\..*$/, "") + ". " + esc(ch.n), image: src.image, icon: src.icon, action: "video:resolve:" + req("play." + i) };
+    }
+    /** Ответ на resolve: ссылка (то, что после «video:») и кнопки плеера по свежей программе. */
+    function resolvePlay(i) {
+        var ch = PL && PL.channels[i], it;
+        if (!ch) return { error: "Канал не найден — откройте список заново" };
+        it = setPlay({ properties: liveProps(ch, i) }, ch.u, ch, liveLine(ch));
+        if (!/^video:/.test(it.action)) return { error: "Этот канал открывается во внешнем плеере" };
+        return { url: it.action.substring(6), properties: it.properties };
+    }
+    /** Программа пришла позже списка — обновить колонку справа у выбранного канала. */
+    var EPG_WAIT = 2500, lastSel = -1;
+    function epgLate() { if (lastSel >= 0 && PL && PL.channels[lastSel]) sideInfo(lastSel); }
     function channelTitle(i) {
         var ch = PL.channels[i], it = null, k;
         for (k = 0; k < shownList.length; k++) if (shownList[k].id === "c" + i) it = shownList[k];
@@ -681,11 +749,11 @@
         if (it) it.title = t;
         return t;
     }
-    function channelList(title, ids, emptyText) {
+    function channelList(title, ids, emptyText, firstNum) {
         var last = Store.get(per("last"), null), items = [], i, focusIdx = -1;
         shownList = items;
         for (i = 0; i < ids.length; i++) {
-            items.push(channelItem(ids[i], i + 1, PL.channels[ids[i]].u === last));
+            items.push(channelItem(ids[i], (firstNum || 1) + i, PL.channels[ids[i]].u === last));
             if (PL.channels[ids[i]].u === last) focusIdx = ids[i];
         }
         if (!items.length) items.push({ type: "button", icon: "info", title: emptyText || "Каналов нет", action: "back" });
@@ -747,7 +815,7 @@
         var list = playlists(), cur = playlistById(currentId()), m = [], i, cnt = {}, vis, hg, f;
         if (!cur) {
             return {
-                logo: BASE + "img/logo.png", logoSize: "large", headline: APP_NAME, extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
+                logo: BASE + "img/logo.png" + IMGV, logoSize: "large", headline: APP_NAME, extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
                     { icon: "add", label: "Добавить плейлист", data: req("kbd.add") },
                     { icon: "vpn-key", label: "Или ввести код", data: req("kbd.code") },
                     { icon: "help-outline", label: "О программе", data: req("about") }
@@ -758,8 +826,7 @@
             vis = visible(); hg = hiddenGroups(); f = favs().length;
             for (i = 0; i < vis.length; i++) cnt[PL.channels[vis[i]].g] = (cnt[PL.channels[vis[i]].g] || 0) + 1;
             if (f) m.push({ icon: "star", label: "Избранное", extensionLabel: String(f), data: req("list.fav") });
-            // Поиск — сразу после избранного (без избранного — первым). «Все каналы» убраны: весь плейлист
-            // одним списком — несколько МБ для MSX, грузился даже при проходе выделения по меню.
+            // Поиск — сразу после избранного (без избранного — первым).
             m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });
             m.push({ type: "separator", label: "Категории" });
             for (i = 0; i < PL.groups.length; i++) {
@@ -771,16 +838,29 @@
         if (!EFIR_APP) m.push({ icon: "playlist-play", label: "Плейлисты", extensionLabel: esc(cur.name), data: req("pls") });
         m.push({ icon: "settings", label: "Настройки", data: req("settings") });
         if (!PL) m.unshift({ icon: "error", label: "Плейлист не загружен", data: errorContent(loadError || "нет связи") });
-        return { logo: BASE + "img/logo.png", logoSize: "large", headline: EFIR_APP ? APP_NAME : esc(cur.name), extension: CLOCK, flag: EFIR_APP ? "efirtv" : "iptv", background: BG, style: "flat-separator", menu: m };
+        return { logo: BASE + "img/logo.png" + IMGV, logoSize: "large", headline: EFIR_APP ? APP_NAME : esc(cur.name), extension: CLOCK, flag: EFIR_APP ? "efirtv" : "iptv", background: BG, style: "flat-separator", menu: m };
     }
 
     function listContent(key) {
         var ids = [], i, vis, fl, q, ch;
         if (!PL) return errorContent(loadError || "Плейлист не загружен");
         if (key === "fav") {
-            fl = favs();
-            for (i = 0; i < fl.length; i++) { var x = indexByUrl(fl[i]); if (x >= 0) ids.push(x); }
-            return channelList("Избранное", ids, "Избранное пусто: в программе канала — «В избранное»");
+            fl = favFolders();
+            if (favUseFolders(fl)) {
+                for (i = 0; i < fl.length; i++) if (fl[i].g === favOpen) {
+                    q = channelList("★ " + esc(PL.groups[favOpen]), fl[i].ids, "", fl[i].from);
+                    // В конце списка (первым он перехватывал фокус по ►). Папка закрывается и сама — при уходе на другой пункт меню.
+                    q.items.push({ title: "{ico:arrow-back} Все папки избранного", titleFooter: "", action: "interaction:commit", data: { a: "favopen", g: -1 } });
+                    return q;
+                }
+                return favFoldersContent(fl);
+            }
+            return channelList("Избранное", favIds(), "Избранное пусто: в программе канала — «В избранное»");
+        }
+        if (key.indexOf("favf.") === 0) { // папка избранного: номера — общие для всего избранного
+            fl = favFolders(); q = parseInt(key.substring(5), 10);
+            for (i = 0; i < fl.length; i++) if (fl[i].g === q) return channelList("★ " + esc(PL.groups[q]), fl[i].ids, "", fl[i].from);
+            return channelList("Избранное", [], "В этой папке больше нет каналов");
         }
         vis = visible();
         if (key === "search") {
@@ -792,7 +872,7 @@
             return channelList("Поиск: " + esc(lastQuery), ids, "Ничего не найдено");
         }
         var gi = parseInt(key.substring(1), 10);
-        // Неизвестный раздел (например, убранный «Все каналы») — пусто.
+        // «Все каналы» убраны (0.5.0): весь плейлист одним списком — несколько МБ для MSX. Неизвестный раздел — пусто.
         if (key.charAt(0) !== "g" || !(gi >= 0 && gi < PL.groups.length)) return channelList("Каналы", [], "Раздела больше нет — выберите категорию слева");
         for (i = 0; i < vis.length; i++) if (PL.channels[vis[i]].g === gi) ids.push(vis[i]);
         return channelList(esc(PL.groups[gi]), ids);
@@ -804,15 +884,15 @@
         if (!ch) return cb(null);
         Epg.loadFull(ch, function (list) {
             var items = [], from = midnight(off), to = midnight(off + 1), t = nowMin(), k, p, live, rec, focused = false;
-            var fav = isFav(ch), fl = favs(), fpos = fl.indexOf(ch.u);
+            var fav = isFav(ch), fl = favIds(), fpos = fl.indexOf(i), fmap = favGroupMap(), ff = fav && fl.length > FAV_FLAT ? favFolder(i, fmap) : -1;
             if (ANDROID && playerMode() !== "ext") {
                 var ext = isExt(ch);
                 if (!ext) items.push(extLaunch({ icon: "open-in-new", label: "Смотреть во внешнем плеере (VLC)" }, ch.u));
                 items.push({ id: "extch", icon: ext ? "check-box" : "check-box-outline-blank", label: "Всегда открывать этот канал в VLC", action: "interaction:commit", data: { a: "extch", i: i } });
             }
             items.push({ id: "fav", icon: fav ? "star" : "star-border", label: fav ? "Убрать из избранного" : "Добавить в избранное", action: "interaction:commit", data: { a: "fav", i: i } });
-            if (fav && fpos > 0) items.push({ icon: "arrow-upward", label: "Избранное: выше (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: -1 } });
-            if (fav && fpos < fl.length - 1) items.push({ icon: "arrow-downward", label: "Избранное: ниже (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: 1 } });
+            if (fav && fpos > 0 && (ff < 0 || favFolder(fl[fpos - 1], fmap) === ff)) items.push({ icon: "arrow-upward", label: "Избранное: выше (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: -1 } });
+            if (fav && fpos >= 0 && fpos < fl.length - 1 && (ff < 0 || favFolder(fl[fpos + 1], fmap) === ff)) items.push({ icon: "arrow-downward", label: "Избранное: ниже (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: 1 } });
             if (off > -7) items.push({ icon: "chevron-left", label: "← " + dayLabel(off - 1), action: "panel:" + req("epg." + i + "." + (off - 1)) });
             if (!list) items.push({ icon: "info", label: "Нет программы передач для этого канала" });
             else {
@@ -856,7 +936,7 @@
             "iptv:ch": String(i),
             "control:type": "extended",
             // «Назад» из плеера — остановить видео. На месте «скорости» (рядом с ⏏) — «Скрыть канал»; список каналов — стрелкой ▲. ⏏ в MSX не настраивается.
-            "trigger:background": "interaction:commit:message:bgexit",
+            "trigger:background": "interaction:commit:message:bgexit", "trigger:active": "interaction:commit:message:tact",
             // Видеоплагину: что сейчас на экране — только видео (fg) или панель плеера MSX (pl). Нужно для кнопок пульта.
             "trigger:foreground": "player:commit:message:fg", "trigger:player": "player:commit:message:pl",
             "button:speed:display": "true", "button:speed:icon": "visibility-off", "button:speed:action": "interaction:commit:message:hide." + i,
@@ -921,15 +1001,59 @@
     /** Настройки → Редактировать избранное: OK на канале — ввести новый номер. */
     function favEditContent() {
         var ids = favIds(), items = [], k, ch;
+        var map = favGroupMap();
         for (k = 0; k < ids.length; k++) {
             ch = PL.channels[ids[k]];
             items.push({
-                label: "{col:msx-white-soft}" + (k + 1) + ".{col} " + esc(ch.n), extensionIcon: "dialpad",
-                action: "content:" + req("kbd.favnum." + ids[k])
+                label: "{col:msx-white-soft}" + (k + 1) + ".{col} " + esc(ch.n),
+                extensionLabel: "{ico:folder} " + esc(PL.groups[favFolder(ids[k], map)]),
+                action: "content:" + req("favch." + ids[k])
             });
         }
         if (!items.length) items.push({ icon: "info", label: "Избранное пусто: в программе канала или кнопкой ★ в плеере — «В избранное»", action: "back" });
-        return { type: "list", headline: "Избранное: OK — задать номер", extension: CLOCK, cache: false, template: { type: "control", layout: "0,0,12,1" }, items: items };
+        return { type: "list", headline: "Избранное: OK — номер и категория", extension: CLOCK, cache: false, template: { type: "control", layout: "0,0,12,1" }, items: items };
+    }
+    /** Избранное → канал: номер и папка (категория) в избранном. */
+    function favChannelContent(i) {
+        var ch = PL && PL.channels[i], p;
+        if (!ch || !isFav(ch)) return errorContent("Канала уже нет в избранном");
+        p = favIds().indexOf(i);
+        return {
+            type: "list", headline: "★ " + esc(ch.n), extension: CLOCK, cache: false,
+            template: { type: "control", layout: "0,0,12,1" },
+            items: [
+                { icon: "dialpad", label: "Номер в избранном", extensionLabel: "№ " + (p + 1), action: "content:" + req("kbd.favnum." + i) },
+                { icon: "folder", label: "Категория в избранном", extensionLabel: esc(PL.groups[favFolder(i)]), action: "panel:" + req("favcat." + i) }
+            ]
+        };
+    }
+    /** Выбор папки для канала: любая категория плейлиста. */
+    function favCatContent(i) {
+        var ch = PL && PL.channels[i], cur, items = [], g;
+        if (!ch) return errorContent("Канал не найден");
+        cur = favFolder(i);
+        for (g = 0; g < PL.groups.length; g++) {
+            items.push({
+                icon: g === cur ? "radio-button-checked" : "radio-button-unchecked",
+                label: esc(PL.groups[g]) + (g === ch.g ? " {col:msx-white-soft}— из плейлиста{col}" : ""),
+                focus: g === cur, action: "interaction:commit", data: { a: "favcat", i: i, g: g }
+            });
+        }
+        return { headline: "Категория для «" + esc(ch.n) + "»", cache: false, template: { type: "control", layout: "0,0,8,1" }, items: items };
+    }
+    /** Избранное с папками: список категорий, где есть избранные каналы. */
+    function favFoldersContent(ff) {
+        var last = Store.get(per("last"), null), li = last ? indexByUrl(last) : -1, items = [], k;
+        for (k = 0; k < ff.length; k++) {
+            items.push({
+                icon: "star", label: esc(PL.groups[ff[k].g]),
+                extensionLabel: ff[k].ids.length + "  {col:msx-white-soft}№ " + ff[k].from + "–" + (ff[k].from + ff[k].ids.length - 1) + "{col}",
+                focus: li >= 0 && ff[k].ids.indexOf(li) >= 0,
+                // Папка открывается тут же, в правой части меню (не отдельной страницей): ◄ — сразу в меню.
+                action: "interaction:commit", data: { a: "favopen", g: ff[k].g }
+            });
+        }
+        return { type: "list", headline: "Избранное", extension: CLOCK, cache: false, template: { type: "control", layout: "0,0,7,1" }, items: items };
     }
     /** Номер занят — спросить, ставить ли. */
     function favConfirmContent(i, n, other) {
@@ -976,7 +1100,7 @@
                         "{ico:live-tv} OK на канале — смотреть. В списке каналов: долгое OK — добавить / убрать из избранного.{br}В плеере: ◄ ► — соседние каналы, ▲ — список, ▼ — программа, цифры — номер канала, OK — панель,{br}",
                         "{ico:event-note} кнопка «программа» в панели — передачи по дням: ● эфир, {ico:history} запись, {ico:schedule} будущая.{br}",
                         "{ico:star} Избранное — кнопка ★ в панели плеера или в программе канала; номера — Настройки → «Редактировать избранное». Категории скрываются в настройках.{br}",
-                        "{ico:visibility-off} Кнопка рядом с ⏏ в панели плеера — скрыть канал. ▲ — список каналов поверх идущего канала, «Назад» его скрывает. «Назад» в плеере — выйти и остановить.{br}",
+                        "{ico:visibility-off} Кнопка рядом с ⏏ в панели плеера — скрыть канал. ▲ в плеере — остановить канал и открыть список его категории: OK — смотреть другой канал, ◄ — к категориям. «Назад» в плеере — выйти и остановить.{br}",
                         EFIR_APP ? "{ico:live-tv} Бесплатные открытые трансляции; если канал не идёт, плеер сам пробует запасную линию.{br}{br}" :
                             "{ico:playlist-play} Плейлистов может быть несколько: «Плейлисты» → «Добавить», ссылка вводится с пульта.{br}{br}",
                         "Программа передач: epg.one, обновляется каждые 3 часа."
@@ -1088,6 +1212,14 @@
         ids = favIds(); cnt = ids.length; cur = ids.indexOf(i);
         if (cur < 0) return warn("Канала уже нет в избранном");
         if (!(n >= 1)) return warn("Введите номер от 1 до " + cnt);
+        // Номер — только в пределах своей папки (иначе канал сменил бы папку). Папку меняют отдельно.
+        var fo = cnt > FAV_FLAT ? favFolderOf(favFolders(), i) : null;
+        if (fo && fo.ids.length < cnt) {
+            if (n < fo.from || n > fo.from + fo.ids.length - 1) {
+                warn("В папке «" + PL.groups[fo.g] + "» номера " + fo.from + "–" + (fo.from + fo.ids.length - 1) + ". Папку меняют в «Категория в избранном»");
+                return;
+            }
+        }
         if (n > cnt) n = cnt + 1; // свободный номер за концом списка — канал просто встаёт последним
         if (n === cur + 1 || (n > cnt && cur === cnt - 1)) return favBack(1, "Номер не изменился");
         if (n > cnt) {
@@ -1193,6 +1325,7 @@
         var i, ch, on, list, l, p;
         switch (d.a) {
             case "sel":
+                lastSel = d.i;
                 sideInfo(d.i);
                 break;
             case "extch":
@@ -1214,6 +1347,17 @@
                 ok(on ? "Добавлено в избранное" : "Убрано из избранного");
                 act("reload:menu");
                 break;
+            case "favopen": // папка избранного в правой части меню (g = -1 — снова список папок)
+                favOpen = d.g;
+                act("reload:content");
+                break;
+            case "favcat": // сменить папку канала в избранном
+                ch = PL.channels[d.i]; l = favGroupMap();
+                if (d.g === ch.g) delete l[ch.u]; else l[ch.u] = PL.groups[d.g];
+                Store.set(per("favg"), l);
+                ok("«" + ch.n + "» — в папке «" + PL.groups[d.g] + "», № " + (favIds().indexOf(d.i) + 1));
+                act("[back|reload:content]");
+                break;
             case "favcancel":
                 KB.confirm = null; KB.val = ""; KB.keep = true;
                 act("reload:content");
@@ -1221,13 +1365,13 @@
             case "favnum": // подтверждено: канал на номер n, бывший владелец номера — следующим
                 l = favSetNumber(d.i, d.n, d.o);
                 KB.confirm = null;
-                favBack(1, "«" + PL.channels[d.i].n + "» теперь № " + l + ", «" + PL.channels[d.o].n + "» — № " + (l + 1));
+                favBack(1, "«" + PL.channels[d.i].n + "» теперь № " + l + ", «" + PL.channels[d.o].n + "» — № " + (favIds().indexOf(d.o) + 1));
                 break;
-            case "favmove":
-                ch = PL.channels[d.i]; l = favs(); p = l.indexOf(ch.u);
-                if (p < 0 || p + d.d < 0 || p + d.d >= l.length) return;
-                l.splice(p, 1); l.splice(p + d.d, 0, ch.u);
-                Store.set(per("fav"), l);
+            case "favmove": // на соседнее место в своей папке
+                l = favIds(); p = l.indexOf(d.i);
+                if (p < 0 || p + d.d < 0 || p + d.d >= l.length || (l.length > FAV_FLAT && favFolder(l[p + d.d]) !== favFolder(d.i))) return;
+                l.splice(p, 1); l.splice(p + d.d, 0, d.i);
+                favStore(l);
                 ok("Номер в избранном: " + (p + d.d + 1));
                 act("[reload:panel|reload:content]");
                 break;
@@ -1298,6 +1442,7 @@
         if (!PL || i < 0 || !PL.channels[i]) return;
         ch = PL.channels[i];
         Store.set(per("last"), ch.u);
+        playingCh = TVXPropertyTools.getNum(infoData, "iptv:live", 0) === 1 ? i : -1;
         if (TVXPropertyTools.getNum(infoData, "iptv:live", 0) === 1) {
             Epg.ensure(function () { act("player:info:text:" + nowNextText(ch)); });
         }
@@ -1305,7 +1450,10 @@
 
     /* ------------------------ Обработчик MSX ------------------------------ */
     var lastList = null; // последний открытый список каналов (id запроса)
-    var keepUntil = 0; // открыт список по ▲ — следующий уход плеера в фон не останавливает видео
+    var keepUntil = 0; // ▲ — следующий уход плеера в фон не останавливает видео
+    var playingCh = -1; // канал, который играет (в том числе фоном после ▲)
+    var overOpen = false; // открыто меню поверх плеера (▲); «fg» от видеоплагина — снова только видео
+    var favOpen = -1; // открытая папка избранного (категория); сбрасывается, когда открывают другой список
     function Handler() {
         this.init = function () { };
         this.ready = function () { };
@@ -1320,15 +1468,26 @@
             m = /^hide\.(\d+)$/.exec(data && typeof data.message === "string" ? data.message : "");
             if (m) return command({ a: "hidech", i: parseInt(m[1], 10), p: 1 });
             if (data && data.message === "keep") {
-                // ▲ (видеоплагин): открываем список каналов из плеера (видео уходит в фон). MSX помнит, что страница
-                // открыта из плеера, и «Назад» с неё возвращает к каналу на весь экран — просто скрывает список.
-                keepUntil = new Date().getTime() + 5000;
-                if (lastList) act("content:request:interaction:" + lastList + "@" + SELF);
-                else act("back");
+                // ▲ (видеоплагин): остановить канал и вернуться в меню — там выделена категория,
+                // откуда канал запущен; ◄ ► и OK — как обычно. Меню поверх играющего плеера
+                // (0.11.0–0.11.5) MSX обрабатывает ненадёжно: после него «Назад» не останавливал
+                // канал, и он играл фоном до главного меню MSX.
+                keepUntil = 0; playingCh = -1; overOpen = false;
+                act("player:eject");
                 return;
             }
             if (data && data.message === "bgexit") {
-                if (new Date().getTime() < keepUntil) keepUntil = 0; else act("player:eject");
+                if (new Date().getTime() < keepUntil) keepUntil = 0; else { playingCh = -1; overOpen = false; act("player:eject"); }
+                return;
+            }
+            // Возврат в плеер из меню ▲ («Назад»): MSX после такого меню не присылает
+            // «background» при выходе из плеера, и канал играл бы фоном до главного
+            // меню MSX. Поэтому «Назад» из меню ▲ останавливает канал.
+            if (data && (data.message === "fg" || data.message === "tact") && overOpen) {
+                overOpen = false;
+                keepUntil = new Date().getTime() + 3000; playingCh = -1;
+                act("player:eject");
+                act("back");
                 return;
             }
             if (!d) return;
@@ -1338,12 +1497,23 @@
         this.handleRequest = function (dataId, data, reply) {
             var parts = String(dataId).split("."), kind = parts[0];
             if (kind === "list") lastList = dataId;
+            // Ушли в меню на другой пункт — папка избранного закрывается (вернутся — снова список папок).
+            if (dataId !== "list.fav" && /^(list|kbd|pls|settings|about)$/.test(kind)) favOpen = -1;
             // Свой фон у каждого экрана (у панелей MSX его не показывает).
             function callback(r) { if (r && !r.background) r.background = BG; reply(r); }
-            function withPlaylist(build) {
+            /**
+             * Плейлист загружен — строим экран. Программу передач ждём не дольше epgWait мс
+             * (меню её не ждёт совсем): раньше список ждал её до минуты, если сервер программы медленный.
+             * Опоздавшая программа подставится в колонку справа и при следующем открытии списка.
+             */
+            function withPlaylist(build, epgWait) {
                 loadPlaylist(false, function (err) {
                     loadError = err;
-                    Epg.ensure(function () { callback(build()); });
+                    var fired = false;
+                    function go() { if (!fired) { fired = true; callback(build()); } }
+                    if (!epgWait) { go(); return Epg.ensure(epgLate); }
+                    setTimeout(go, epgWait);
+                    Epg.ensure(function () { if (fired) epgLate(); else go(); });
                 });
             }
             try {
@@ -1358,8 +1528,15 @@
                         return withPlaylist(menu);
                     case "menu":
                         return withPlaylist(menu);
+                    case "over": // меню поверх плеера (▲): выделить пункт, из которого запущен канал
+                        overOpen = true;
+                        return withPlaylist(function () {
+                            var r = menu(), k, want = lastList ? req(lastList) : null;
+                            for (k = 0; r.menu && k < r.menu.length; k++) if (want && r.menu[k].data === want) r.menu[k].focus = true;
+                            return r;
+                        });
                     case "list":
-                        return withPlaylist(function () { return listContent(parts.slice(1).join(".")); });
+                        return withPlaylist(function () { return listContent(parts.slice(1).join(".")); }, EPG_WAIT);
                     case "epg":
                         return loadPlaylist(false, function (err) {
                             loadError = err;
@@ -1383,6 +1560,10 @@
                         return callback(kbContent());
                     case "favedit":
                         return withPlaylist(favEditContent);
+                    case "favch":
+                        return withPlaylist(function () { return favChannelContent(parseInt(parts[1], 10)); });
+                    case "favcat":
+                        return withPlaylist(function () { return favCatContent(parseInt(parts[1], 10)); });
                     case "settings":
                         return callback(settingsContent());
                     case "hidegroups":
@@ -1391,6 +1572,8 @@
                         return callback(hiddenChannelsContent());
                     case "about":
                         return callback(aboutContent());
+                    case "play": // resolve соседнего канала в плеере (фон не подставляем — это не экран)
+                        return loadPlaylist(false, function () { reply(resolvePlay(parseInt(parts[1], 10))); });
                 }
             } catch (e) {
                 return callback(errorContent("Ошибка: " + e.message));
