@@ -759,14 +759,16 @@
             vis = visible(); hg = hiddenGroups(); f = favs().length;
             for (i = 0; i < vis.length; i++) cnt[PL.channels[vis[i]].g] = (cnt[PL.channels[vis[i]].g] || 0) + 1;
             if (f) m.push({ icon: "star", label: "Избранное", extensionLabel: String(f), data: req("list.fav") });
-            m.push({ icon: "live-tv", label: "Все каналы", extensionLabel: String(vis.length), data: req("list.all") });
+            // Поиск — сразу после избранного (без избранного — первым). «Все каналы» убраны: весь плейлист
+            // одним списком — несколько МБ для MSX, грузился даже при проходе выделения по меню.
+            m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });
             m.push({ type: "separator", label: "Категории" });
             for (i = 0; i < PL.groups.length; i++) {
                 if (!cnt[i] || hg.indexOf(PL.groups[i]) >= 0) continue;
                 m.push({ icon: "folder", label: esc(PL.groups[i]), extensionLabel: String(cnt[i]), data: req("list.g" + i) });
             }
             m.push({ type: "separator" });
-            m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });        }
+        }
         if (!EFIR_APP) m.push({ icon: "playlist-play", label: "Плейлисты", extensionLabel: esc(cur.name), data: req("pls") });
         m.push({ icon: "settings", label: "Настройки", data: req("settings") });
         if (!PL) m.unshift({ icon: "error", label: "Плейлист не загружен", data: errorContent(loadError || "нет связи") });
@@ -782,7 +784,6 @@
             return channelList("Избранное", ids, "Избранное пусто: в программе канала — «В избранное»");
         }
         vis = visible();
-        if (key === "all") return channelList("Все каналы", vis);
         if (key === "search") {
             q = norm(lastQuery);
             for (i = 0; i < vis.length; i++) {
@@ -792,6 +793,8 @@
             return channelList("Поиск: " + esc(lastQuery), ids, "Ничего не найдено");
         }
         var gi = parseInt(key.substring(1), 10);
+        // Неизвестный раздел (например, убранный «Все каналы») — пусто.
+        if (key.charAt(0) !== "g" || !(gi >= 0 && gi < PL.groups.length)) return channelList("Каналы", [], "Раздела больше нет — выберите категорию слева");
         for (i = 0; i < vis.length; i++) if (PL.channels[vis[i]].g === gi) ids.push(vis[i]);
         return channelList(esc(PL.groups[gi]), ids);
     }
@@ -971,7 +974,7 @@
                 items: [{
                     type: "default", layout: "0,0,12,5", color: "msx-glass", headline: "Управление",
                     text: [
-                        "{ico:menu} Меню слева: избранное, все каналы, категории, поиск, " + (EFIR_APP ? "" : "плейлисты, ") + "настройки.{br}",
+                        "{ico:menu} Меню слева: избранное, поиск, категории, " + (EFIR_APP ? "" : "плейлисты, ") + "настройки.{br}",
                         "{ico:live-tv} OK на канале — смотреть. В плеере: ◄ ► — соседние каналы, ▲ — список, ▼ — программа, цифры — номер канала, OK — панель,{br}",
                         "{ico:event-note} кнопка «программа» в панели — передачи по дням: ● эфир, {ico:history} запись, {ico:schedule} будущая.{br}",
                         "{ico:star} Избранное — кнопка ★ в панели плеера или в программе канала; номера — Настройки → «Редактировать избранное». Категории скрываются в настройках.{br}",
