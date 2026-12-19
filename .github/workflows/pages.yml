@@ -36,6 +36,12 @@ jobs:
             python tools/epg.py --out _site/epg && break
             echo "повтор через минуту"; sleep 60
           done
+          # Источник недоступен — берём уже опубликованную программу, чтобы код сайта всё равно обновился.
+          if [ ! -f _site/epg/index.json ]; then
+            echo "epg.one недоступен — копирую текущую программу с сайта"
+            rm -rf _site/epg
+            python tools/epg_mirror.py --out _site/epg
+          fi
           test -f _site/epg/index.json
       - uses: actions/upload-pages-artifact@v3
         with:
