@@ -7,7 +7,7 @@
 (function () {
     "use strict";
 
-    var VERSION = "1.1.0";
+    var VERSION = "1.2.0";
     var BASE = window.location.href.replace(/[?#].*$/, "").replace(/[^\/]*$/, "");
     var SELF = window.location.href.replace(/[?#].*$/, ""); // plugin.html (или тестовая копия)
     /* Оформление как в Android-версии: тёмно-синий фон, карточки #262E42, акцент красный. */
@@ -406,6 +406,7 @@
     }
     /** Папки показываем, если избранных больше FAV_FLAT и они из разных категорий; иначе — один список. */
     var FAV_FLAT = 10;
+    var FAV_ALL = -2; // папка «Все каналы»: всё избранное одним списком
     function favUseFolders(ff) { var n = 0, k; for (k = 0; k < ff.length; k++) n += ff[k].ids.length; return ff.length > 1 && n > FAV_FLAT; }
     function favFolderOf(ff, i) { for (var k = 0; k < ff.length; k++) if (ff[k].ids.indexOf(i) >= 0) return ff[k]; return null; }
     /**
@@ -847,13 +848,13 @@
         if (key === "fav") {
             fl = favFolders();
             if (favUseFolders(fl)) {
-                for (i = 0; i < fl.length; i++) if (fl[i].g === favOpen) {
-                    q = channelList("★ " + esc(PL.groups[favOpen]), fl[i].ids, "", fl[i].from);
-                    // В конце списка (первым он перехватывал фокус по ►). Папка закрывается и сама — при уходе на другой пункт меню.
-                    q.items.push({ title: "{ico:arrow-back} Все папки избранного", titleFooter: "", action: "interaction:commit", data: { a: "favopen", g: -1 } });
-                    return q;
-                }
-                return favFoldersContent(fl);
+                q = null;
+                if (favOpen === FAV_ALL) q = channelList("★ Все каналы", favIds());
+                else for (i = 0; i < fl.length; i++) if (fl[i].g === favOpen) q = channelList("★ " + esc(PL.groups[favOpen]), fl[i].ids, "", fl[i].from);
+                if (!q) return favFoldersContent(fl);
+                // В конце списка (первым он перехватывал фокус по ►). При уходе на другой пункт меню снова открываются «Все каналы».
+                q.items.push({ title: "{ico:arrow-back} Все папки избранного", titleFooter: "", enumerate: false, action: "interaction:commit", data: { a: "favopen", g: -1 } });
+                return favRightKey(q);
             }
             return channelList("Избранное", favIds(), "Избранное пусто: в программе канала — «В избранное»");
         }
@@ -1041,12 +1042,36 @@
         }
         return { headline: "Категория для «" + esc(ch.n) + "»", cache: false, template: { type: "control", layout: "0,0,8,1" }, items: items };
     }
+    /**
+     * ► на канале избранного — папки. Своей кнопки «вправо» MSX назначить не даёт, поэтому справа от
+     * каждой строки стоит невидимый элемент (поверх колонки с программой): ► переводит на него
+     * выделение, и он сразу открывает папки. Сетка — две колонки по 6, канал шире своей на 1.
+     */
+    function favRightKey(q) {
+        var items = [], k, it, open = { action: "interaction:commit", data: { a: "favopen", g: -1 } };
+        q.template.layout = "0,0,6,1";
+        for (k = 0; k < q.items.length; k++) {
+            it = q.items[k];
+            it.offset = "0,0,1,0";
+            items.push(it, {
+                id: "r" + k, type: "default", color: "transparent", offset: "1,0,-1,0", enumerate: false, progress: -1,
+                action: open.action, data: open.data, selection: open
+            });
+        }
+        shownList = q.items = items;
+        return q;
+    }
     /** Избранное с папками: список категорий, где есть избранные каналы. */
     function favFoldersContent(ff) {
-        var last = Store.get(per("last"), null), li = last ? indexByUrl(last) : -1, items = [], k;
+        var last = Store.get(per("last"), null), li = last ? indexByUrl(last) : -1, items = [], k, n = favIds().length;
+        items.push({
+            id: "favall", icon: "apps", label: "Все каналы",
+            extensionLabel: n + "  {col:msx-white-soft}№ 1–" + n + "{col}",
+            action: "interaction:commit", data: { a: "favopen", g: FAV_ALL }
+        });
         for (k = 0; k < ff.length; k++) {
             items.push({
-                icon: "star", label: esc(PL.groups[ff[k].g]),
+                id: "favg" + ff[k].g, icon: "star", label: esc(PL.groups[ff[k].g]),
                 extensionLabel: ff[k].ids.length + "  {col:msx-white-soft}№ " + ff[k].from + "–" + (ff[k].from + ff[k].ids.length - 1) + "{col}",
                 focus: li >= 0 && ff[k].ids.indexOf(li) >= 0,
                 // Папка открывается тут же, в правой части меню (не отдельной страницей): ◄ — сразу в меню.
@@ -1100,7 +1125,7 @@
                         "{ico:live-tv} OK на канале — смотреть. В списке каналов: долгое OK — добавить / убрать из избранного.{br}В плеере: ◄ ► — соседние каналы, ▲ — список, ▼ — программа, цифры — номер канала, OK — панель,{br}",
                         "{ico:event-note} кнопка «программа» в панели — передачи по дням: ● эфир, {ico:history} запись, {ico:schedule} будущая.{br}",
                         "{ico:star} Избранное — кнопка ★ в панели плеера или в программе канала; номера — Настройки → «Редактировать избранное». Категории скрываются в настройках.{br}",
-                        "{ico:visibility-off} Кнопка рядом с ⏏ в панели плеера — скрыть канал. ▲ в плеере — остановить канал и открыть список его категории: OK — смотреть другой канал, ◄ — к категориям. «Назад» в плеере — выйти и остановить.{br}",
+                        "{ico:visibility-off} Кнопка рядом с ⏏ в панели плеера — скрыть канал. ▲ в плеере — остановить канал и открыть список его категории (из избранного — «Все каналы»): OK — смотреть другой канал, ◄ — к категориям. В избранном ► — папки. «Назад» в плеере — выйти и остановить.{br}",
                         EFIR_APP ? "{ico:live-tv} Бесплатные открытые трансляции; если канал не идёт, плеер сам пробует запасную линию.{br}{br}" :
                             "{ico:playlist-play} Плейлистов может быть несколько: «Плейлисты» → «Добавить», ссылка вводится с пульта.{br}{br}",
                         "Программа передач: epg.one, обновляется каждые 3 часа."
@@ -1347,9 +1372,12 @@
                 ok(on ? "Добавлено в избранное" : "Убрано из избранного");
                 act("reload:menu");
                 break;
-            case "favopen": // папка избранного в правой части меню (g = -1 — снова список папок)
+            case "favopen": // папка избранного в правой части меню (g = -1 — снова список папок, FAV_ALL — все каналы)
+                l = favOpen;
                 favOpen = d.g;
-                act("reload:content");
+                // К папкам — выделить ту, из которой вышли; в папку — канал, который смотрели (или первый).
+                if (d.g !== -1) act("reload:content>item:default");
+                else if (l !== -1) act("reload:content>" + (l === FAV_ALL ? "favall" : "favg" + l));
                 break;
             case "favcat": // сменить папку канала в избранном
                 ch = PL.channels[d.i]; l = favGroupMap();
@@ -1453,7 +1481,7 @@
     var keepUntil = 0; // ▲ — следующий уход плеера в фон не останавливает видео
     var playingCh = -1; // канал, который играет (в том числе фоном после ▲)
     var overOpen = false; // открыто меню поверх плеера (▲); «fg» от видеоплагина — снова только видео
-    var favOpen = -1; // открытая папка избранного (категория); сбрасывается, когда открывают другой список
+    var favOpen = FAV_ALL; // что открыто в избранном: все каналы (по умолчанию), папка-категория или -1 — список папок
     function Handler() {
         this.init = function () { };
         this.ready = function () { };
@@ -1474,6 +1502,8 @@
                 // канал, и он играл фоном до главного меню MSX.
                 keepUntil = 0; playingCh = -1; overOpen = false;
                 act("player:eject");
+                // Канал запущен из папки избранного — открыть не её, а «Все каналы» избранного.
+                if (lastList === "list.fav" && favOpen !== FAV_ALL) { favOpen = FAV_ALL; act("reload:content"); }
                 return;
             }
             if (data && data.message === "bgexit") {
@@ -1497,8 +1527,8 @@
         this.handleRequest = function (dataId, data, reply) {
             var parts = String(dataId).split("."), kind = parts[0];
             if (kind === "list") lastList = dataId;
-            // Ушли в меню на другой пункт — папка избранного закрывается (вернутся — снова список папок).
-            if (dataId !== "list.fav" && /^(list|kbd|pls|settings|about)$/.test(kind)) favOpen = -1;
+            // Ушли в меню на другой пункт — вернутся в избранное, и снова откроются «Все каналы».
+            if (dataId !== "list.fav" && /^(list|kbd|pls|settings|about)$/.test(kind)) favOpen = FAV_ALL;
             // Свой фон у каждого экрана (у панелей MSX его не показывает).
             function callback(r) { if (r && !r.background) r.background = BG; reply(r); }
             /**
