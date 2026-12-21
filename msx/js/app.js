@@ -1566,7 +1566,7 @@
         return KB.mode === "add" ? "Новый плейлист: ссылка M3U" : KB.mode === "name" ? "Название плейлиста"
             : KB.mode === "url" ? "Ссылка на плейлист"
             : KB.mode === "code" ? "Код плейлиста (большие и маленькие буквы различаются)"
-            : KB.mode === "favnum" ? favNumTitle() : "Поиск канала";
+            : KB.mode === "favnum" ? favNumTitle() : FILMS_APP ? "Поиск фильма или сериала по названию" : "Поиск канала";
     }
     function favNumTitle() {
         var i = parseInt(KB.id, 10), ch = PL && PL.channels[i], p = ch ? favIds().indexOf(i) : -1;
@@ -1666,8 +1666,9 @@
     function kbSubmit() {
         var v = KB.val.replace(/^\s+|\s+$/g, ""), list, pl, i;
         if (KB.mode === "search") {
-            if (!v) return warn("Введите часть названия канала");
+            if (!v) return warn(FILMS_APP ? "Введите часть названия фильма" : "Введите часть названия канала");
             lastQuery = v;
+            if (FILMS_APP) return act("content:" + req("sp.find"));
             return act("content:" + req("list.search"));
         }
         if (KB.mode === "favnum") return favNumSubmit(parseInt(KB.id, 10), parseInt(v, 10));
@@ -1989,8 +1990,9 @@
         /** Номер «Сериалов» в списке жанров (-1 — нет, это спорт). */
         ser: function () { return FILMS_APP && this.data ? this.data.k.length - 1 : -1; },
         /** Выборки: now — идут и скоро начнутся (спорт — сутки, кино — 3 часа), k<N> — вид/жанр на сутки,
-         *  tm — завтра, rec — уже прошли (запись). Сериалы — только в своём разделе. */
+         *  tm — завтра, rec — уже прошли (запись), find — поиск по названию (lastQuery). Сериалы — только в своём разделе и поиске. */
         pick: function (key) {
+            if (key === "find") return this.find(lastQuery);
             var all = this.events(), t = nowMin(), out = [], i, e, m = /^k(\d+)$/.exec(key), self = this, ser = this.ser(),
                 soon = FILMS_APP && key === "now" ? 180 : DAY;
             for (i = 0; i < all.length; i++) {
@@ -2002,8 +2004,22 @@
                 if (m && e.k !== parseInt(m[1], 10)) continue;
                 out.push(e);
             }
-            if (key === "rec") out.reverse(); // сначала недавние
+            if (key === "rec") { out.reverse(); out = out.slice(0, 300); } // сначала недавние
             return out;
+        },
+        /** Поиск по названию: что идёт и впереди — по времени, ниже прошедшие с записью (сначала недавние). */
+        fnorm: function (t) { return String(t || "").toLowerCase().replace(/ё/g, "е").replace(/[^a-zа-я0-9]+/g, ""); },
+        find: function (q) {
+            var all = this.events(), t = nowMin(), ahead = [], past = [], i, e;
+            q = this.fnorm(q);
+            if (!q) return [];
+            for (i = 0; i < all.length; i++) {
+                e = all[i];
+                if (this.fnorm(e.match).indexOf(q) < 0) continue;
+                if (e.s + e.d > t) ahead.push(e);
+                else if (this.recCh(e) >= 0) past.push(e);
+            }
+            return ahead.concat(past.reverse()).slice(0, 300);
         },
         /** Канал передачи с записью в архиве (-1 — нет). */
         recCh: function (e) {
@@ -2015,6 +2031,7 @@
             if (PL && d) {
                 all = this.events();
                 for (i = 0; i < all.length; i++) if (all[i].s + all[i].d > t && all[i].s < t + DAY) cnt[all[i].k] = (cnt[all[i].k] || 0) + 1;
+                if (FILMS_APP) m.push({ icon: "search", label: "Поиск фильма", data: req("kbd.search") });
                 m.push({ icon: FILMS_APP ? "movie" : "sports", label: "Сейчас и скоро", extensionLabel: String(this.pick("now").length), data: req("sp.now") });
                 for (k = 0; k < d.k.length; k++) if (cnt[k] && k !== ser) m.push({ icon: this.icon(k), label: esc(d.k[k]), extensionLabel: String(cnt[k]), data: req("sp.k" + k) });
                 m.push({ type: "separator" });
@@ -2045,12 +2062,13 @@
                 hd = { now: FILMS_APP ? "Сейчас и в ближайшие 3 часа" : "Сейчас и скоро", tm: "Завтра", rec: "Записи — " + what + ", которые уже прошли" }[key];
             if (!PL) return errorContent(loadError || "Плейлист не загружен");
             if (!d) return errorContent((FILMS_APP ? "Список фильмов" : "Список матчей") + " недоступен — попробуйте позже");
+            if (key === "find") hd = "Поиск: " + esc(lastQuery);
             if (!hd && /^k\d+$/.test(key)) hd = esc(d.k[parseInt(key.substring(1), 10)] || APP_NAME);
             ev = this.pick(key);
             this.shown = ev;
             for (i = 0; i < ev.length; i++) items.push(this.item(ev[i], i, t, key));
             if (!items.length) items.push({ type: "button", icon: "info", action: "back",
-                title: key === "rec" ? "Записей нет: у каналов плейлиста нет архива или " + what + " ещё не прошли" :
+                title: key === "find" ? "Ничего не найдено: такого фильма нет ни в эфире, ни в архиве ваших HD-каналов" : key === "rec" ? "Записей нет: у каналов плейлиста нет архива или " + what + " ещё не прошли" :
                     FILMS_APP ? "На HD-каналах вашего плейлиста сейчас ничего нет" + (Probe.busy || Probe.queue.length ? " (каналы ещё проверяются: " + Probe.label() + ")" : "") :
                     "На каналах вашего плейлиста матчей нет" });
             return {
@@ -2064,7 +2082,7 @@
             for (j = 0; j < e.ch.length && j < 2; j++) names.push(esc(PL.channels[e.ch[j]].n));
             if (e.ch.length > 2) names.push("ещё " + (e.ch.length - 2));
             if (live) head = "{ico:msx-red:fiber-manual-record} " + hm(e.s);
-            else if (key === "rec") head = "{ico:history} " + (dayOf(e.s) === 0 ? "" : dayLabel(dayOf(e.s)).toLowerCase() + " ") + hm(e.s);
+            else if (key === "rec" || e.s + e.d <= t) head = "{ico:history} " + (dayOf(e.s) === 0 ? "" : dayLabel(dayOf(e.s)).toLowerCase() + " ") + hm(e.s);
             else head = (dayOf(e.s) === 0 ? "" : dayLabel(dayOf(e.s)) + " ") + hm(e.s);
             if (FILMS_APP) {
                 foot = names.join(", ") + (e.k === this.ser() ? "" : e.k === this.ser() - 1 ? " · фильм" : " · " + esc(this.data.k[e.k]).toLowerCase()) +
@@ -2123,6 +2141,7 @@
                 "{ico:movie} Фильмы и сериалы из программы передач — только на HD-каналах вашего плейлиста, которые телевизор покажет и с картинкой, и со звуком.{br}",
                 "{ico:high-quality} Каналы проверяются сами: приложение смотрит начало потока (кодеки и разрешение) — раз в неделю, по одному каналу и не во время просмотра. Пока канал не проверен, он показывается, если в названии есть HD. Проверить заново — в «Настройках».{br}",
                 "Жанры берутся из программы передач; у фильмов без жанра — «Другие фильмы».{br}",
+                "{ico:search} «Поиск фильма» — по названию среди всего, что идёт, будет и есть в архиве (за неделю).{br}",
                 "{ico:msx-red:fiber-manual-record} идёт сейчас, {ico:history} уже прошёл (запись, если у канала есть архив). OK — смотреть; до начала больше 15 минут — покажем, когда и где.{br}",
                 "В плеере: ▲ — к списку, ▼ — программа канала, OK — панель, «Назад» — выйти.{br}{br}",
                 "{ico:vpn-key} Плейлист — по коду (как в IPTV Player) или ссылкой: «Плейлисты».{br}",

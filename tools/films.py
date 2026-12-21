@@ -75,7 +75,7 @@ def clean_title(t):
     return t[:100]
 
 
-def build(progs, cats, safe_id, now, back=12 * 60, ahead=2 * 1440, s_back=3 * 60, s_ahead=12 * 60):
+def build(progs, cats, safe_id, now, back=7 * 1440, ahead=2 * 1440, s_back=3 * 60, s_ahead=12 * 60):
     """progs: {канал: [(начало, конец, название, описание)]}; cats: {(канал, начало): [категории]} основного источника."""
     films, series = {}, {}
     for cid, lst in progs.items():

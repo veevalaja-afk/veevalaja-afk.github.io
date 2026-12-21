@@ -119,7 +119,7 @@ def load(src, lo, hi, desc_from, desc_len, cats=None):
                                 if len(desc) > desc_len:
                                     desc = desc[: desc_len].rsplit(" ", 1)[0] + "…"
                         progs.setdefault(cid, []).append((s, e, title, desc))
-                        if cats is not None and s >= desc_from:
+                        if cats is not None:
                             cl = [c.text.strip() for c in el.findall("category") if c.text and c.text.strip()]
                             if cl:
                                 cats[(cid, s)] = cl
