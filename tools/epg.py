@@ -122,12 +122,21 @@ def tidy(lst):
     return clean
 
 
-def same_schedule(main, other):
+def same_schedule(main, other, now):
     """Это тот же канал в том же часовом поясе? Сверяем начала передач там, где есть обе программы."""
     lo, hi = max(main[0][0], other[0][0]), min(main[-1][1], other[-1][1])
     a = [r[0] for r in main if lo <= r[0] < hi]
     b = {r[0] + d for r in other for d in range(-3, 4)}
-    return len(a) >= 5 and sum(t in b for t in a) * 2 >= len(a)
+    hits = sum(t in b for t in a)
+    if len(a) >= 5:
+        return hits * 2 >= len(a)
+    # Основной источник молчит давно — сверить почти не с чем (второй хранит около суток).
+    # Верим совпавшему названию, если программа русская и общие передачи, если есть, не спорят.
+    return main[-1][1] <= now and russian(main) and russian(other) and hits * 2 >= len(a)
+
+
+def russian(lst):
+    return sum(bool(CYR.search(r[2])) for r in lst) * 2 >= len(lst)
 
 
 def fill(main, other):
@@ -151,6 +160,8 @@ def fill(main, other):
 def add_extra(names, icons, progs, extra, now):
     """Дополнить основной источник вторым. Возвращает id каналов, взятых целиком из второго."""
     xnames, xicons, xprogs = extra
+    # «Россия 1 (-1)» — сдвинутая версия: norm() убирает скобки, и она выдала бы себя за основную.
+    xnames = {c: [n for n in l if not re.search(r"\(\s*-\s*\d+\s*\)", n)] for c, l in xnames.items()}
     by = {}
     for cid, lst in xprogs.items():
         xprogs[cid] = tidy(lst)
@@ -162,7 +173,7 @@ def add_extra(names, icons, progs, extra, now):
         keys = [norm(n) for n in names.get(cid, [])]
         known.update(keys)
         cand = [x for k in keys if k for x in by.get(k, [])]
-        good = next((x for x in cand if same_schedule(main, xprogs[x])), None)
+        good = next((x for x in cand if same_schedule(main, xprogs[x], now)), None)
         if good is None:
             differ += bool(cand)
             continue
@@ -172,7 +183,7 @@ def add_extra(names, icons, progs, extra, now):
     for x, lst in xprogs.items():
         fresh = [n for n in xnames.get(x, []) if norm(n) and norm(n) not in known]
         # Телевизору качать общий список: берём только каналы с русской программой, которая ещё идёт.
-        if not fresh or lst[-1][1] <= now or sum(bool(CYR.search(r[2])) for r in lst) * 2 < len(lst):
+        if not fresh or lst[-1][1] <= now or not russian(lst):
             continue
         known.update(norm(n) for n in fresh)
         cid = "x_" + x  # свои id: номера двух источников не должны пересечься
