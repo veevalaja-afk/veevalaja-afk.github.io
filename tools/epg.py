@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Нарезка XMLTV (epg.one) на маленькие файлы для телевизора.
 
+Дополнительный источник (--extra, iptvx.one) заполняет дыры основного: где у канала нет передач,
+и каналы, которых в основном нет совсем. Недоступен — собираем без него.
+
 Результат (в папке --out):
   index.json      — названия каналов → id, логотипы каналов
   now.json        — что идёт сейчас и далее (окно «−2 ч … +12 ч» от времени сборки)
@@ -22,6 +25,7 @@ import xml.etree.ElementTree as ET
 from calendar import timegm
 
 QUALITY = {"fhd", "uhd", "hd", "sd", "4k", "8k", "hevc", "h265", "orig", "original"}
+CYR = re.compile("[а-яё]", re.I)
 FPS = re.compile(r"^\d+fps$")
 BR_SHIFT = re.compile(r"\((\+\d{1,2})\)")
 BRACKETS = re.compile(r"\([^)]*\)|\[[^\]]*\]")
@@ -69,25 +73,10 @@ def open_source(src):
     return io.BytesIO(raw)
 
 
-def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--src", default="http://cdn.epg.one/epg.xml.gz")
-    ap.add_argument("--out", required=True)
-    ap.add_argument("--back-days", type=int, default=8)
-    ap.add_argument("--ahead-days", type=int, default=3)
-    ap.add_argument("--desc-days", type=int, default=2, help="описания только для передач не старше N дней")
-    ap.add_argument("--desc-len", type=int, default=220)
-    a = ap.parse_args()
-
-    t0 = time.time()
-    now = int(time.time()) // 60
-    lo, hi = now - a.back_days * 1440, now + a.ahead_days * 1440
-    desc_from = now - a.desc_days * 1440
-    # Окно «сейчас / далее»: сборка каждые 3 часа, запас — на случай пропущенного запуска.
-    now_lo, now_hi = now - 90, now + 7 * 60
-
+def load(src, lo, hi, desc_from, desc_len):
+    """XMLTV → названия, логотипы и передачи каналов."""
     names, icons, progs = {}, {}, {}
-    for _, el in ET.iterparse(open_source(a.src), events=("end",)):
+    for _, el in ET.iterparse(open_source(src), events=("end",)):
         tag = el.tag
         if tag == "channel":
             cid = el.get("id")
@@ -109,31 +98,124 @@ def main():
                     e = s + 60
                 if e > lo and s < hi:
                     t = el.find("title")
-                    title = (t.text or "").strip() if t is not None else ""
+                    title = (t.text or "").strip("⋗ \n\t") if t is not None else ""
                     if title:
                         desc = ""
                         if s >= desc_from:
                             d = el.find("desc")
                             if d is not None and d.text:
                                 desc = " ".join(d.text.split())
-                                if len(desc) > a.desc_len:
-                                    desc = desc[: a.desc_len].rsplit(" ", 1)[0] + "…"
+                                if len(desc) > desc_len:
+                                    desc = desc[: desc_len].rsplit(" ", 1)[0] + "…"
                         progs.setdefault(cid, []).append((s, e, title, desc))
             el.clear()
+    return names, icons, progs
+
+
+def tidy(lst):
+    """По порядку и без перекрытий (дубли в источнике) — оставляем первую."""
+    clean, last_end = [], -1
+    for r in sorted(lst):
+        if r[0] >= last_end:
+            clean.append(r)
+            last_end = r[1]
+    return clean
+
+
+def same_schedule(main, other):
+    """Это тот же канал в том же часовом поясе? Сверяем начала передач там, где есть обе программы."""
+    lo, hi = max(main[0][0], other[0][0]), min(main[-1][1], other[-1][1])
+    a = [r[0] for r in main if lo <= r[0] < hi]
+    b = {r[0] + d for r in other for d in range(-3, 4)}
+    return len(a) >= 5 and sum(t in b for t in a) * 2 >= len(a)
+
+
+def fill(main, other):
+    """Передачи other — только в промежутки main от 10 минут; края подрезаем."""
+    out, edge = list(main), [(-1, main[0][0])]
+    edge += [(main[k][1], main[k + 1][0]) for k in range(len(main) - 1)] + [(main[-1][1], 1 << 40)]
+    k = 0
+    for s, e, title, desc in other:
+        while edge[k][1] <= s:
+            k += 1
+        for g0, g1 in edge[k:k + 2]:
+            if g1 - g0 < 10:
+                continue
+            s1, e1 = max(s, g0), min(e, g1)
+            if e1 - s1 >= 5 and (e1 - s1) * 2 >= e - s:
+                out.append((s1, e1, title, desc))
+                break
+    return tidy(out)
+
+
+def add_extra(names, icons, progs, extra, now):
+    """Дополнить основной источник вторым. Возвращает id каналов, взятых целиком из второго."""
+    xnames, xicons, xprogs = extra
+    by = {}
+    for cid, lst in xprogs.items():
+        xprogs[cid] = tidy(lst)
+        for n in xnames.get(cid, []):
+            by.setdefault(norm(n), []).append(cid)
+    known, filled, differ = set(), 0, 0
+    for cid in progs:
+        progs[cid] = main = tidy(progs[cid])
+        keys = [norm(n) for n in names.get(cid, [])]
+        known.update(keys)
+        cand = [x for k in keys if k for x in by.get(k, [])]
+        good = next((x for x in cand if same_schedule(main, xprogs[x])), None)
+        if good is None:
+            differ += bool(cand)
+            continue
+        progs[cid] = fill(main, xprogs[good])
+        filled += len(progs[cid]) > len(main)
+    added = set()
+    for x, lst in xprogs.items():
+        fresh = [n for n in xnames.get(x, []) if norm(n) and norm(n) not in known]
+        # Телевизору качать общий список: берём только каналы с русской программой, которая ещё идёт.
+        if not fresh or lst[-1][1] <= now or sum(bool(CYR.search(r[2])) for r in lst) * 2 < len(lst):
+            continue
+        known.update(norm(n) for n in fresh)
+        cid = "x_" + x  # свои id: номера двух источников не должны пересечься
+        progs[cid], names[cid] = lst, fresh
+        if x in xicons:
+            icons[cid] = xicons[x]
+        added.add(cid)
+    print("второй источник: дополнено каналов %d, расписание не совпало у %d, новых каналов %d" % (filled, differ, len(added)))
+    return added
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--src", default="http://cdn.epg.one/epg.xml.gz")
+    ap.add_argument("--extra", default="", help="второй источник XMLTV — заполнить дыры")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--back-days", type=int, default=8)
+    ap.add_argument("--ahead-days", type=int, default=3)
+    ap.add_argument("--desc-days", type=int, default=2, help="описания только для передач не старше N дней")
+    ap.add_argument("--desc-len", type=int, default=220)
+    a = ap.parse_args()
+
+    t0 = time.time()
+    now = int(time.time()) // 60
+    lo, hi = now - a.back_days * 1440, now + a.ahead_days * 1440
+    desc_from = now - a.desc_days * 1440
+    # Окно «сейчас / далее»: сборка каждые 3 часа, запас — на случай пропущенного запуска.
+    now_lo, now_hi = now - 90, now + 7 * 60
+
+    names, icons, progs = load(a.src, lo, hi, desc_from, a.desc_len)
+    extra_ids = set()
+    if a.extra:
+        try:
+            extra_ids = add_extra(names, icons, progs, load(a.extra, lo, hi, desc_from, a.desc_len), now)
+        except Exception as e:  # второй источник необязателен
+            print("дополнительный источник пропущен: %s" % e)
 
     os.makedirs(os.path.join(a.out, "c"), exist_ok=True)
     by_name, by_id, icon_out, now_out = {}, {}, {}, {}
     files = 0
     for cid, lst in progs.items():
         sid = safe_id(cid)
-        lst.sort()
-        # Перекрывающиеся записи (дубли в источнике) — оставляем первую.
-        clean, last_end = [], -1
-        for s, e, title, desc in lst:
-            if s < last_end:
-                continue
-            clean.append((s, e, title, desc))
-            last_end = e
+        clean = tidy(lst)
         rows = []
         for s, e, title, desc in clean:
             r = [s, e - s, title]
@@ -143,10 +225,11 @@ def main():
         with open(os.path.join(a.out, "c", sid + ".json"), "w", encoding="utf-8") as f:
             json.dump(rows, f, ensure_ascii=False, separators=(",", ":"))
         files += 1
-        cur = [[s, e - s, title[:90]] for s, e, title, _ in clean if e > now_lo and s < now_hi][:8]
+        cur = [[s, e - s, title[:90]] for s, e, title, _ in clean if e > now_lo and s < now_hi][:4 if cid in extra_ids else 8]
         if cur:
             now_out[sid] = cur
-        by_id[cid.lower()] = sid
+        if cid not in extra_ids:
+            by_id[cid.lower()] = sid
         for n in names.get(cid, []):
             k = norm(n)
             if k:

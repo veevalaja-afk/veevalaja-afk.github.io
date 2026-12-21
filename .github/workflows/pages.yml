@@ -30,10 +30,11 @@ jobs:
           cp -r msx diag efir kino _site/
           cp CNAME README.md _site/ 2>/dev/null || true
           touch _site/.nojekyll
-      - name: Программа передач (epg.one)
+      - name: Программа передач (epg.one + iptvx.one)
         run: |
-          for i in 1 2 3; do
-            python tools/epg.py --out _site/epg && break
+          # Основной источник — epg.one (epg.it999.ru отдаёт те же данные), дыры заполняет iptvx.one.
+          for src in http://cdn.epg.one/epg.xml.gz http://epg.it999.ru/epg.xml.gz http://cdn.epg.one/epg.xml.gz; do
+            python tools/epg.py --src "$src" --extra http://iptvx.one/epg/epg.xml.gz --out _site/epg && break
             echo "повтор через минуту"; sleep 60
           done
           # Источник недоступен — берём уже опубликованную программу, чтобы код сайта всё равно обновился.
