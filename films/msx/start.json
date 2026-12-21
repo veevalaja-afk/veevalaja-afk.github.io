@@ -1,0 +1,9 @@
+{
+    "name": "Кино в эфире",
+    "version": "1.0.0",
+    "parameter": "menu:request:interaction:start@http://veeiptv.duckdns.org/msx/films.html",
+    "launcher": {
+        "image": "http://veeiptv.duckdns.org/msx/img/films-tile.png",
+        "color": "#0F1420"
+    }
+}

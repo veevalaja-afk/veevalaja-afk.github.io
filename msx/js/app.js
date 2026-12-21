@@ -116,10 +116,17 @@
      * Своё хранилище; без избранного, скрытых каналов и сверки настроек.
      */
     var SPORT_APP = /\/sport\.html$/.test(SELF);
-    var APP_NAME = EFIR_APP ? "Эфир ТВ" : SPORT_APP ? "Спорт сегодня" : "IPTV Player";
-    var NS = EFIR_APP ? "efir." : SPORT_APP ? "sport." : "iptv.";
-    var FLAG = EFIR_APP ? "efirtv" : SPORT_APP ? "sport" : "iptv";
-    var LOGO = BASE + "img/" + (SPORT_APP ? "sport-logo.png" : "logo.png") + IMGV;
+    /**
+     * «Кино в эфире» (msx/films.html, адрес veeiptv.duckdns.org/films): фильмы по жанрам и сериалы из программы
+     * передач (epg/films.json, series.json) — только на HD-каналах своего плейлиста, которые телевизор
+     * покажет со звуком и картинкой (Probe проверяет поток). Устроено как «Спорт сегодня».
+     */
+    var FILMS_APP = /\/films\.html$/.test(SELF);
+    var CAT_APP = SPORT_APP || FILMS_APP; // приложения-афиши: список передач на каналах плейлиста
+    var APP_NAME = EFIR_APP ? "Эфир ТВ" : SPORT_APP ? "Спорт сегодня" : FILMS_APP ? "Кино в эфире" : "IPTV Player";
+    var NS = EFIR_APP ? "efir." : SPORT_APP ? "sport." : FILMS_APP ? "films." : "iptv.";
+    var FLAG = EFIR_APP ? "efirtv" : SPORT_APP ? "sport" : FILMS_APP ? "films" : "iptv";
+    var LOGO = BASE + "img/" + (SPORT_APP ? "sport-logo.png" : FILMS_APP ? "films-logo.png" : "logo.png") + IMGV;
     var Store = {
         get: function (k, def) {
             try { var v = localStorage.getItem(NS + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; }
@@ -328,7 +335,7 @@
      * по нему видно, что изменили здесь, а что — на другом устройстве. */
     var Sync = (function () {
         var KEYS = ["fav", "favg", "hg", "hc"], running = false, quiet = false, timers = {}, pulled = {}, st = {};
-        function on() { return !!SYNC_URL && !EFIR_APP && !SPORT_APP; }
+        function on() { return !!SYNC_URL && !EFIR_APP && !CAT_APP; }
         function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
         function isMap(k) { return k === "favg"; }
         /** Только наши поля правильного вида: чужие или битые данные не должны ломать плеер. */
@@ -870,7 +877,7 @@
             "button:play_pause:display": "true"
         };
         seekButtons(p);
-        if (SPORT_APP) Sport.props(p);
+        if (CAT_APP) Sport.props(p);
         if (logo) { p["info:image"] = logo; p["info:size"] = "small"; p["info:round"] = "false"; }
         return p;
     }
@@ -1076,7 +1083,7 @@
         var list = playlists(), cur = playlistById(currentId()), m = [], i, cnt = {}, vis, hg, f;
         if (!cur) {
             return {
-                transparent: 2, logo: LOGO, logoSize: "large", headline: APP_NAME, extension: CLOCK, flag: FLAG, background: BG, style: "flat-separator", menu: SPORT_APP ? [
+                transparent: 2, logo: LOGO, logoSize: "large", headline: APP_NAME, extension: CLOCK, flag: FLAG, background: BG, style: "flat-separator", menu: CAT_APP ? [
                     { icon: "vpn-key", label: "Ввести код плейлиста", data: req("kbd.code") },
                     { icon: "add", label: "Или добавить ссылкой", data: req("kbd.add") },
                     { icon: "help-outline", label: "О программе", data: req("about") }
@@ -1087,7 +1094,7 @@
                 ]
             };
         }
-        if (SPORT_APP) return Sport.menu(cur);
+        if (CAT_APP) return Sport.menu(cur);
         Sync.pull();
         if (PL) {
             vis = visible(); hg = hiddenGroups(); f = favIds().length;
@@ -1280,9 +1287,9 @@
                 if (!ext) items.push(extLaunch({ icon: "open-in-new", label: "Смотреть во внешнем плеере (VLC)" }, ch.u));
                 items.push({ id: "extch", icon: ext ? "check-box" : "check-box-outline-blank", label: "Всегда открывать этот канал в VLC", action: "interaction:commit", data: { a: "extch", i: i } });
             }
-            if (!SPORT_APP) items.push({ id: "fav", icon: fav ? "star" : "star-border", label: fav ? "Убрать из избранного" : "Добавить в избранное", action: "interaction:commit", data: { a: "fav", i: i } });
-            if (!SPORT_APP && fav && fpos > 0 && (ff < 0 || favFolder(fl[fpos - 1], fmap) === ff)) items.push({ icon: "arrow-upward", label: "Избранное: выше (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: -1 } });
-            if (!SPORT_APP && fav && fpos >= 0 && fpos < fl.length - 1 && (ff < 0 || favFolder(fl[fpos + 1], fmap) === ff)) items.push({ icon: "arrow-downward", label: "Избранное: ниже (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: 1 } });
+            if (!CAT_APP) items.push({ id: "fav", icon: fav ? "star" : "star-border", label: fav ? "Убрать из избранного" : "Добавить в избранное", action: "interaction:commit", data: { a: "fav", i: i } });
+            if (!CAT_APP && fav && fpos > 0 && (ff < 0 || favFolder(fl[fpos - 1], fmap) === ff)) items.push({ icon: "arrow-upward", label: "Избранное: выше (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: -1 } });
+            if (!CAT_APP && fav && fpos >= 0 && fpos < fl.length - 1 && (ff < 0 || favFolder(fl[fpos + 1], fmap) === ff)) items.push({ icon: "arrow-downward", label: "Избранное: ниже (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: 1 } });
             if (off > -7) items.push({ icon: "chevron-left", label: "← " + dayLabel(off - 1), action: "panel:" + req("epg." + i + "." + (off - 1)) });
             if (!list) items.push({ icon: "info", label: "Нет программы передач для этого канала" });
             else {
@@ -1313,7 +1320,7 @@
                 }
             }
             if (off < 2) items.push({ icon: "chevron-right", label: dayLabel(off + 1) + " →", action: "panel:" + req("epg." + i + "." + (off + 1)) });
-            if (!SPORT_APP) items.push({ icon: "visibility-off", label: "Скрыть канал", action: "interaction:commit", data: { a: "hidech", i: i } });
+            if (!CAT_APP) items.push({ icon: "visibility-off", label: "Скрыть канал", action: "interaction:commit", data: { a: "hidech", i: i } });
             cb({
                 headline: esc(ch.n) + " — " + dayLabel(off), cache: false,
                 template: { type: "control", layout: "0,0,8,1" },
@@ -1339,7 +1346,7 @@
             "button:play_pause:display": "true"
         };
         seekButtons(r);
-        if (SPORT_APP) Sport.props(r);
+        if (CAT_APP) Sport.props(r);
         if (logo) { r["info:image"] = logo; r["info:size"] = "small"; r["info:round"] = "false"; }
         return r;
     }
@@ -1377,7 +1384,7 @@
         return {
             type: "list", headline: "Настройки", extension: CLOCK, cache: false,
             template: { type: "control", layout: "0,0,12,1" },
-            items: (SPORT_APP ? [] : [
+            items: (CAT_APP ? [] : [
                 { icon: "folder", label: "Скрыть / показать категории", extensionLabel: hg ? "скрыто " + hg : "", action: "content:" + req("hidegroups") },
                 { icon: "visibility-off", label: "Скрытые каналы", extensionLabel: String(hc), action: "content:" + req("hiddench") },
                 { icon: "star", label: "Редактировать избранное", extensionLabel: PL ? String(favIds().length) : "", action: "content:" + req("favedit") }
@@ -1389,7 +1396,10 @@
                 { id: "sync", icon: "cloud-done", label: "Настройки на всех устройствах", extensionLabel: Sync.label(), action: "interaction:commit", data: { a: "sync" } }
             ] : [], [
                 { icon: "refresh", label: EFIR_APP ? "Обновить список каналов" : "Обновить плейлист", action: "interaction:commit", data: { a: "plreload" } },
-                { icon: "event-note", label: SPORT_APP ? "Обновить список матчей" : "Обновить программу передач", action: "interaction:commit", data: { a: "epgreload" } },
+                { icon: "event-note", label: SPORT_APP ? "Обновить список матчей" : FILMS_APP ? "Обновить список фильмов" : "Обновить программу передач", action: "interaction:commit", data: { a: "epgreload" } }
+            ], FILMS_APP && PL ? [
+                { id: "probe", icon: "high-quality", label: "Проверить каналы заново (HD, звук, картинка)", extensionLabel: Probe.label(), action: "interaction:commit", data: { a: "reprobe" } }
+            ] : [], [
                 { icon: "help-outline", label: "О программе", action: "content:" + req("about") }
             ])
         };
@@ -1510,7 +1520,7 @@
         return { type: "list", headline: "Скрытые каналы: OK — вернуть / скрыть", extension: CLOCK, cache: false, template: { type: "control", layout: "0,0,12,1" }, items: items };
     }
     function aboutContent() {
-        if (SPORT_APP) return Sport.about();
+        if (CAT_APP) return Sport.about();
         return {
             type: "pages", headline: APP_NAME + " " + VERSION, extension: CLOCK,
             pages: [{
@@ -1883,100 +1893,132 @@
             case "spok":
                 Sport.play(d.n);
                 break;
+            case "reprobe":
+                Probe.reset();
+                Sport.withData(function () { info("Проверяю каналы: " + Probe.label()); act("update:content:probe", { extensionLabel: Probe.label() }); });
+                break;
             case "epgreload":
                 Sport.data = null;
                 Epg.index = null; Epg.now = null; Epg.full = {}; Epg.fullOrder = [];
                 if (PL) PL.bound = null;
                 Epg.ensure(function () {
                     if (!Epg.now) return warn("Программа передач недоступна");
-                    if (!SPORT_APP) { ok("Программа передач обновлена"); return replaceMenu(); }
-                    Sport.ensure(function () { if (Sport.data) { ok("Список матчей обновлён"); replaceMenu(); } else warn("Список матчей недоступен"); });
+                    if (!CAT_APP) { ok("Программа передач обновлена"); return replaceMenu(); }
+                    Sport.ensure(function () { if (Sport.data) { ok(SPORT_APP ? "Список матчей обновлён" : "Список фильмов обновлён"); replaceMenu(); } else warn(SPORT_APP ? "Список матчей недоступен" : "Список фильмов недоступен"); });
                 });
                 break;
         }
     }
 
     /** Плеер загрузил видео: запоминаем канал и обновляем «сейчас/далее». */
-    /* -------------------- «Спорт сегодня» (msx/sport.html) -------------------
+    /* ------- «Спорт сегодня» (msx/sport.html) и «Кино в эфире» (msx/films.html) -------
      * epg/sport.json собирает tools/sport.py вместе с программой передач: [начало, длительность, вид,
      * турнир, матч, [id каналов программы], признаки: 1 — повтор, 2 — «прямая трансляция»].
-     * Показываем только матчи, которые идут на каналах своего плейлиста.
+     * epg/films.json + series.json — tools/films.py: [начало, длительность, жанр, «страна, год», название, [id каналов]];
+     * последний жанр — «Сериалы».
+     * Показываем только передачи на каналах своего плейлиста (в «Кино» — только проверенные HD-каналы, см. Probe).
      */
     var Sport = {
         data: null, at: 0, loading: false, waiters: [], shown: [],
-        /** sport.json — раз в 30 минут (сборка на сайте раз в 3 часа). */
+        /** Файлы списка — раз в 30 минут (сборка на сайте раз в 3 часа). */
         ensure: function (cb) {
-            var self = this;
+            var self = this, files = FILMS_APP ? ["films.json", "series.json"] : ["sport.json"], n = 0, got = null,
+                bucket = Math.floor(new Date().getTime() / 600000);
             if (this.data && new Date().getTime() - this.at < 30 * 60000) return cb();
             this.waiters.push(cb);
             if (this.loading) return;
             this.loading = true;
-            httpJson(EPG + "sport.json?t=" + Math.floor(new Date().getTime() / 600000), 30000, function (err, d) {
+            function finish(d) {
                 var w = self.waiters;
                 self.waiters = []; self.loading = false;
-                if (!err && d && d.e && d.k) { self.data = d; self.at = new Date().getTime(); }
+                if (d) {
+                    if (files.length > 1) d.e.sort(function (a, b) { return a[0] - b[0]; });
+                    self.data = d; self.at = new Date().getTime();
+                }
                 for (var i = 0; i < w.length; i++) w[i]();
-            });
+            }
+            function next() {
+                if (n >= files.length) return finish(got);
+                httpJson(EPG + files[n++] + "?t=" + bucket, 30000, function (err, d) {
+                    if (!err && d && d.e && (d.k || d.g)) {
+                        if (!got) got = { t: d.t, k: d.k || d.g, e: d.e.slice() };
+                        else got.e = got.e.concat(d.e);
+                    } else if (n === 1) return finish(null); // главный файл не пришёл
+                    next();
+                });
+            }
+            next();
         },
-        /** Плейлист, программа (сопоставить каналы) и матчи — потом строим экран. */
+        /** Плейлист, программа (сопоставить каналы) и список — потом строим экран. */
         withData: function (build) {
             var self = this;
             loadPlaylist(false, function (err) {
                 loadError = err;
                 if (!PL) return build();
-                Epg.ensure(function () { self.ensure(build); });
+                Epg.ensure(function () {
+                    self.ensure(function () {
+                        if (FILMS_APP) Probe.start();
+                        build();
+                    });
+                });
             });
         },
-        /** id канала в программе → каналы плейлиста (без «+2» и т. п.: у них другое время). */
-        chMap: function () {
-            var m = {}, i, ch;
+        /** id канала в программе → каналы плейлиста (без «+2» и т. п.: у них другое время; в «Кино» — только годные HD). */
+        chMap: function (all) {
+            var m = {}, i, ch, v = FILMS_APP && !all ? Probe.ver : -1;
             if (!PL) return m;
-            if (PL.sportMap && PL.sportMap.ix === Epg.index) return PL.sportMap.m;
+            if (!all && PL.sportMap && PL.sportMap.ix === Epg.index && PL.sportMap.v === v) return PL.sportMap.m;
             for (i = 0; i < PL.channels.length; i++) {
                 ch = PL.channels[i];
-                if (ch.e && !ch.sh) (m[ch.e] = m[ch.e] || []).push(i);
+                if (ch.e && !ch.sh && (all || !FILMS_APP || Probe.allowed(ch))) (m[ch.e] = m[ch.e] || []).push(i);
             }
-            PL.sportMap = { ix: Epg.index, m: m };
+            if (!all) PL.sportMap = { ix: Epg.index, v: v, m: m };
             return m;
         },
-        /** Матчи с каналами плейлиста: { s, d, k, tour, match, f, ch: [номера каналов] }. */
+        /** Передачи с каналами плейлиста: { s, d, k, tour, match, f, ch: [номера каналов] }. */
         events: function () {
             var d = this.data, map = this.chMap(), out = [], i, j, e, ch, seen;
             if (!d) return out;
             for (i = 0; i < d.e.length; i++) {
                 e = d.e[i]; ch = []; seen = {};
                 for (j = 0; j < e[5].length; j++) (map[e[5][j]] || []).forEach(function (c) { if (!seen[c]) { seen[c] = 1; ch.push(c); } });
-                if (ch.length) out.push({ s: e[0], d: e[1], k: e[2], tour: e[3], match: e[4], f: e[6], ch: ch });
+                if (ch.length) out.push({ s: e[0], d: e[1], k: e[2], tour: e[3], match: e[4], f: e[6] || 0, ch: ch });
             }
             return out;
         },
-        /** Выборки: now — идут и начнутся в ближайшие сутки, k<N> — то же по виду спорта, tm — завтра, rec — уже прошли (запись). */
+        /** Номер «Сериалов» в списке жанров (-1 — нет, это спорт). */
+        ser: function () { return FILMS_APP && this.data ? this.data.k.length - 1 : -1; },
+        /** Выборки: now — идут и скоро начнутся (спорт — сутки, кино — 3 часа), k<N> — вид/жанр на сутки,
+         *  tm — завтра, rec — уже прошли (запись). Сериалы — только в своём разделе. */
         pick: function (key) {
-            var all = this.events(), t = nowMin(), out = [], i, e, m = /^k(\d+)$/.exec(key), self = this;
+            var all = this.events(), t = nowMin(), out = [], i, e, m = /^k(\d+)$/.exec(key), self = this, ser = this.ser(),
+                soon = FILMS_APP && key === "now" ? 180 : DAY;
             for (i = 0; i < all.length; i++) {
                 e = all[i];
+                if (!m && e.k === ser) continue;
                 if (key === "tm") { if (e.s >= midnight(1) && e.s < midnight(2)) out.push(e); continue; }
                 if (key === "rec") { if (e.s + e.d <= t && self.recCh(e) >= 0) out.push(e); continue; }
-                if (e.s + e.d <= t || e.s >= t + DAY) continue;
+                if (e.s + e.d <= t || e.s >= t + soon) continue;
                 if (m && e.k !== parseInt(m[1], 10)) continue;
                 out.push(e);
             }
             if (key === "rec") out.reverse(); // сначала недавние
             return out;
         },
-        /** Канал матча с записью в архиве (-1 — нет). */
+        /** Канал передачи с записью в архиве (-1 — нет). */
         recCh: function (e) {
             for (var j = 0; j < e.ch.length; j++) if (hasRecord(PL.channels[e.ch[j]], [e.s, e.d])) return e.ch[j];
             return -1;
         },
         menu: function (cur) {
-            var m = [], d = this.data, cnt = {}, now, i, k;
+            var m = [], d = this.data, cnt = {}, all, t = nowMin(), i, k, ser = this.ser();
             if (PL && d) {
-                now = this.pick("now");
-                for (i = 0; i < now.length; i++) cnt[now[i].k] = (cnt[now[i].k] || 0) + 1;
-                m.push({ icon: "sports", label: "Сейчас и скоро", extensionLabel: String(now.length), data: req("sp.now") });
-                for (k = 0; k < d.k.length; k++) if (cnt[k]) m.push({ icon: this.icon(k), label: esc(d.k[k]), extensionLabel: String(cnt[k]), data: req("sp.k" + k) });
+                all = this.events();
+                for (i = 0; i < all.length; i++) if (all[i].s + all[i].d > t && all[i].s < t + DAY) cnt[all[i].k] = (cnt[all[i].k] || 0) + 1;
+                m.push({ icon: FILMS_APP ? "movie" : "sports", label: "Сейчас и скоро", extensionLabel: String(this.pick("now").length), data: req("sp.now") });
+                for (k = 0; k < d.k.length; k++) if (cnt[k] && k !== ser) m.push({ icon: this.icon(k), label: esc(d.k[k]), extensionLabel: String(cnt[k]), data: req("sp.k" + k) });
                 m.push({ type: "separator" });
+                if (ser >= 0) m.push({ icon: "tv", label: esc(d.k[ser]), extensionLabel: String(cnt[ser] || 0), data: req("sp.k" + ser) });
                 m.push({ icon: "event", label: "Завтра", extensionLabel: String(this.pick("tm").length), data: req("sp.tm") });
                 m.push({ icon: "history", label: "Записи", extensionLabel: String(this.pick("rec").length), data: req("sp.rec") });
                 m.push({ type: "separator" });
@@ -1984,7 +2026,7 @@
             m.push({ icon: "playlist-play", label: "Плейлисты", extensionLabel: esc(cur.name), data: req("pls") });
             m.push({ icon: "settings", label: "Настройки", data: req("settings") });
             if (!PL) m.unshift({ icon: "error", label: "Плейлист не загружен", data: errorContent(loadError || "нет связи") });
-            else if (!d) m.unshift({ icon: "error", label: "Список матчей не загрузился", data: errorContent("Список матчей недоступен — попробуйте позже") });
+            else if (!d) m.unshift({ icon: "error", label: FILMS_APP ? "Список фильмов не загрузился" : "Список матчей не загрузился", data: errorContent((FILMS_APP ? "Список фильмов" : "Список матчей") + " недоступен — попробуйте позже") });
             for (i = 0; i < m.length; i++) if (typeof m[i].data === "string") m[i].id = menuItemId(m[i].data);
             return { transparent: 2, logo: LOGO, logoSize: "large", headline: APP_NAME, extension: CLOCK, flag: FLAG, background: BG, style: "flat-separator", menu: m };
         },
@@ -1992,17 +2034,25 @@
             var n = (this.data.k[k] || "").toLowerCase();
             return { "футбол": "sports-soccer", "хоккей": "sports-hockey", "баскетбол": "sports-basketball", "волейбол": "sports-volleyball",
                 "теннис": "sports-tennis", "единоборства": "sports-mma", "гандбол": "sports-handball", "зимние виды": "downhill-skiing",
-                "автоспорт": "sports-motorsports" }[n] || "emoji-events";
+                "автоспорт": "sports-motorsports",
+                "боевики": "local-fire-department", "комедии": "theater-comedy", "мелодрамы": "favorite", "драмы": "theaters",
+                "триллеры и ужасы": "visibility", "фантастика и фэнтези": "auto-awesome", "приключения": "explore",
+                "детективы и криминал": "search", "военные и исторические": "military-tech", "мультфильмы": "child-care",
+                "другие фильмы": "movie" }[n] || (FILMS_APP ? "movie" : "emoji-events");
         },
         list: function (key) {
-            var d = this.data, ev, items = [], i, e, t = nowMin(), title, hd = { now: "Сейчас и скоро", tm: "Завтра", rec: "Записи — матчи, которые уже прошли" }[key];
+            var d = this.data, ev, items = [], i, t = nowMin(), what = FILMS_APP ? "фильмы" : "матчи",
+                hd = { now: FILMS_APP ? "Сейчас и в ближайшие 3 часа" : "Сейчас и скоро", tm: "Завтра", rec: "Записи — " + what + ", которые уже прошли" }[key];
             if (!PL) return errorContent(loadError || "Плейлист не загружен");
-            if (!d) return errorContent("Список матчей недоступен — попробуйте позже");
-            if (!hd && /^k\d+$/.test(key)) hd = esc(d.k[parseInt(key.substring(1), 10)] || "Спорт");
+            if (!d) return errorContent((FILMS_APP ? "Список фильмов" : "Список матчей") + " недоступен — попробуйте позже");
+            if (!hd && /^k\d+$/.test(key)) hd = esc(d.k[parseInt(key.substring(1), 10)] || APP_NAME);
             ev = this.pick(key);
             this.shown = ev;
             for (i = 0; i < ev.length; i++) items.push(this.item(ev[i], i, t, key));
-            if (!items.length) items.push({ type: "button", icon: "info", title: key === "rec" ? "Записей нет: у каналов плейлиста нет архива или матчи ещё не прошли" : "На каналах вашего плейлиста матчей нет", action: "back" });
+            if (!items.length) items.push({ type: "button", icon: "info", action: "back",
+                title: key === "rec" ? "Записей нет: у каналов плейлиста нет архива или " + what + " ещё не прошли" :
+                    FILMS_APP ? "На HD-каналах вашего плейлиста сейчас ничего нет" + (Probe.busy || Probe.queue.length ? " (каналы ещё проверяются: " + Probe.label() + ")" : "") :
+                    "На каналах вашего плейлиста матчей нет" });
             return {
                 type: "list", headline: hd, extension: CLOCK, cache: false,
                 template: { layout: "0,0,12,1", color: C.card, imageWidth: 1.3, imageFiller: "fit", progressColor: C.accent, progressBackColor: C.barBack, progress: -1 },
@@ -2010,17 +2060,23 @@
             };
         },
         item: function (e, n, t, key) {
-            var live = e.s <= t && t < e.s + e.d, ch = PL.channels[e.ch[0]], names = [], j, head, logo = Epg.logo(ch);
+            var live = e.s <= t && t < e.s + e.d, ch = PL.channels[e.ch[0]], names = [], j, head, logo = Epg.logo(ch), foot;
             for (j = 0; j < e.ch.length && j < 2; j++) names.push(esc(PL.channels[e.ch[j]].n));
             if (e.ch.length > 2) names.push("ещё " + (e.ch.length - 2));
             if (live) head = "{ico:msx-red:fiber-manual-record} " + hm(e.s);
             else if (key === "rec") head = "{ico:history} " + (dayOf(e.s) === 0 ? "" : dayLabel(dayOf(e.s)).toLowerCase() + " ") + hm(e.s);
             else head = (dayOf(e.s) === 0 ? "" : dayLabel(dayOf(e.s)) + " ") + hm(e.s);
+            if (FILMS_APP) {
+                foot = names.join(", ") + (e.k === this.ser() ? "" : e.k === this.ser() - 1 ? " · фильм" : " · " + esc(this.data.k[e.k]).toLowerCase()) +
+                    (e.tour ? " · " + esc(e.tour) : "") + " · " + Math.round(e.d) + " мин";
+            } else {
+                foot = names.join(", ") + (e.f & 1 ? " · повтор" : e.f & 2 ? " · прямой эфир" : "") + " · " +
+                    esc(this.data.k[e.k]) + (e.tour ? " · " + esc(e.tour) : "");
+            }
             var it = {
                 // По одной строке: перенос выталкивает текст за верх карточки (MSX прижимает его к низу).
                 title: head + "  " + oneLine(esc(e.match), 64),
-                titleFooter: "{col:msx-white-soft}" + oneLine(names.join(", ") + (e.f & 1 ? " · повтор" : e.f & 2 ? " · прямой эфир" : "") + " · " +
-                    esc(this.data.k[e.k]) + (e.tour ? " · " + esc(e.tour) : ""), 100) + "{col}",
+                titleFooter: "{col:msx-white-soft}" + oneLine(foot, 100) + "{col}",
                 image: logo || null,
                 action: "interaction:commit", data: { a: "spok", n: n }
             };
@@ -2028,7 +2084,7 @@
             if (live) it.progress = Math.max(0, Math.min(1, (t - e.s) / e.d));
             return it;
         },
-        /** OK на матче: идёт или вот-вот начнётся — эфир (◄ ► — другие каналы с этим матчем); прошёл — запись; позже — когда и где. */
+        /** OK: идёт или вот-вот начнётся — эфир (◄ ► — другие каналы с этой передачей); прошла — запись; позже — когда и где. */
         play: function (n) {
             var e = this.shown[n], t = nowMin(), items = [], j, i, ch, it, p, label;
             if (!e || !PL) return;
@@ -2063,23 +2119,332 @@
             delete p["button:restart:icon"]; delete p["button:restart:action"];
         },
         about: function () {
+            var text = FILMS_APP ? [
+                "{ico:movie} Фильмы и сериалы из программы передач — только на HD-каналах вашего плейлиста, которые телевизор покажет и с картинкой, и со звуком.{br}",
+                "{ico:high-quality} Каналы проверяются сами: приложение смотрит начало потока (кодеки и разрешение) — раз в неделю, по одному каналу и не во время просмотра. Пока канал не проверен, он показывается, если в названии есть HD. Проверить заново — в «Настройках».{br}",
+                "Жанры берутся из программы передач; у фильмов без жанра — «Другие фильмы».{br}",
+                "{ico:msx-red:fiber-manual-record} идёт сейчас, {ico:history} уже прошёл (запись, если у канала есть архив). OK — смотреть; до начала больше 15 минут — покажем, когда и где.{br}",
+                "В плеере: ▲ — к списку, ▼ — программа канала, OK — панель, «Назад» — выйти.{br}{br}",
+                "{ico:vpn-key} Плейлист — по коду (как в IPTV Player) или ссылкой: «Плейлисты».{br}",
+                "Источник: программа передач epg.one, обновляется каждые 3 часа."
+            ] : [
+                "{ico:sports} Матчи и соревнования из программы передач — только те, что идут на каналах вашего плейлиста.{br}",
+                "{ico:msx-red:fiber-manual-record} идёт сейчас, {ico:history} уже прошёл (запись, если у канала есть архив). «Повтор» — этот матч уже показывали раньше.{br}",
+                "{ico:live-tv} OK на матче — смотреть. Если матч на нескольких каналах — ◄ ► в плеере переключают их. До начала больше 15 минут — покажем, когда и где.{br}",
+                "В плеере: ▲ — к списку матчей, ▼ — программа канала, OK — панель, «Назад» — выйти.{br}{br}",
+                "{ico:vpn-key} Плейлист — по коду (как в IPTV Player) или ссылкой: «Плейлисты».{br}",
+                "Прямой ли это эфир, программа передач обычно не пишет — время и каналы точные, а «прямой эфир» отмечен, только где он указан.{br}",
+                "Источник: программа передач epg.one и iptvx.one, обновляется каждые 3 часа."
+            ];
             return {
                 type: "pages", headline: APP_NAME + " " + VERSION, extension: CLOCK,
                 pages: [{
-                    items: [{
-                        type: "default", layout: "0,0,12,5", color: "msx-glass", headline: "Как пользоваться",
-                        text: [
-                            "{ico:sports} Матчи и соревнования из программы передач — только те, что идут на каналах вашего плейлиста.{br}",
-                            "{ico:msx-red:fiber-manual-record} идёт сейчас, {ico:history} уже прошёл (запись, если у канала есть архив). «Повтор» — этот матч уже показывали раньше.{br}",
-                            "{ico:live-tv} OK на матче — смотреть. Если матч на нескольких каналах — ◄ ► в плеере переключают их. До начала больше 15 минут — покажем, когда и где.{br}",
-                            "В плеере: ▲ — к списку матчей, ▼ — программа канала, OK — панель, «Назад» — выйти.{br}{br}",
-                            "{ico:vpn-key} Плейлист — по коду (как в IPTV Player) или ссылкой: «Плейлисты».{br}",
-                            "Прямой ли это эфир, программа передач обычно не пишет — время и каналы точные, а «прямой эфир» отмечен, только где он указан.{br}",
-                            "Источник: программа передач epg.one и iptvx.one, обновляется каждые 3 часа."
-                        ]
-                    }, { type: "button", layout: "0,5,3,1", icon: "arrow-back", label: "Назад", action: "back" }]
+                    items: [{ type: "default", layout: "0,0,12,5", color: "msx-glass", headline: "Как пользоваться", text: text },
+                        { type: "button", layout: "0,5,3,1", icon: "arrow-back", label: "Назад", action: "back" }]
                 }]
             };
+        }
+    };
+
+    /* ----------------- «Кино в эфире»: годен ли канал (HD, звук, картинка) -----------------
+     * Смотрим начало потока, как его увидит наш плеер (hls.js): мастер-плейлист (CODECS, RESOLUTION) или
+     * первые ~300 КБ сегмента MPEG-TS (таблица PMT — кодеки; SPS H.264/HEVC — высота кадра).
+     * Годен: видео H.264 (HEVC — если телевизор умеет), звук AAC/MP2/MP3 (AC-3 — если умеет), высота от 700.
+     * Результат по ссылке канала — на 7 дней (ошибка — до завтра). Проверяем по одному и не во время просмотра.
+     */
+    var Probe = {
+        res: null, queue: [], busy: false, ver: 0, total: 0, done: 0,
+        HD: /(^|[^a-zа-яё0-9])(hd|fhd|uhd|4k|8k|hevc|h265|1080p?|720p?)([^a-zа-яё0-9]|$)/i,
+        key: function (u) {
+            var h = 5381, i;
+            for (i = 0; i < u.length; i++) h = ((h * 33) ^ u.charCodeAt(i)) >>> 0;
+            return h.toString(36) + u.length.toString(36);
+        },
+        load: function () { if (!this.res) this.res = Store.get("probe", {}) || {}; return this.res; },
+        today: function () { return Math.floor(nowMin() / DAY); },
+        /** [день, итог, высота]: итог 1 — годен по кодекам, 0 — нет, -1 — не открылся. */
+        get: function (ch) {
+            var r = this.load()[this.key(ch.u)];
+            if (!r || this.today() - r[0] > (r[1] < 0 ? 0 : 7)) return null;
+            return r;
+        },
+        allowed: function (ch) {
+            var r = this.get(ch), hd = this.HD.test(ch.n || "");
+            if (!r) return hd; // ещё не проверен — по названию
+            if (r[1] !== 1) return false;
+            return r[2] ? r[2] >= 700 : hd;
+        },
+        label: function () {
+            if (this.busy || this.queue.length) return "проверено " + this.done + " из " + this.total;
+            return this.total ? "проверено " + this.total : "";
+        },
+        reset: function () { this.res = {}; Store.set("probe", {}); this.queue = []; this.ver++; },
+        /** Поставить в очередь каналы плейлиста, на которых есть фильмы/сериалы и которые давно не проверялись. */
+        start: function () {
+            var map = Sport.chMap(true), d = Sport.data, seen = {}, q = [], i, j, l, k, ch;
+            if (!PL || !d || this.busy || this.queue.length) return;
+            for (i = 0; i < d.e.length; i++) for (j = 0; j < d.e[i][5].length; j++) {
+                l = map[d.e[i][5][j]] || [];
+                for (k = 0; k < l.length; k++) {
+                    ch = PL.channels[l[k]];
+                    if (seen[ch.u] || !/^https?:/i.test(ch.u || "")) continue;
+                    seen[ch.u] = 1;
+                    if (!this.get(ch)) q.push(ch);
+                }
+            }
+            // Сначала с HD в названии: они уже в списках, проверка может их убрать.
+            q.sort(function (a, b) { return (Probe.HD.test(b.n) ? 1 : 0) - (Probe.HD.test(a.n) ? 1 : 0); });
+            this.queue = q; this.total = q.length; this.done = 0;
+            this.run();
+        },
+        run: function () {
+            var self = this, ch;
+            if (this.busy || !this.queue.length) return;
+            if (playingCh >= 0 || arcNow) return setTimeout(function () { self.run(); }, 30000); // не мешать просмотру
+            this.busy = true;
+            ch = this.queue.shift();
+            this.check(ch.u, function (st, h) {
+                self.load()[self.key(ch.u)] = [self.today(), st, h || 0];
+                Store.set("probe", self.res);
+                self.ver++; self.done++; self.busy = false;
+                setTimeout(function () { self.run(); }, 300);
+            });
+        },
+        mse: function (c) { try { return !!(window.MediaSource && MediaSource.isTypeSupported(c)); } catch (e) { return false; } },
+        caps: function () {
+            if (!this.cap) this.cap = {
+                hevc: this.mse('video/mp4; codecs="hvc1.1.6.L120.90"') || this.mse('video/mp4; codecs="hev1.1.6.L120.90"'),
+                ac3: this.mse('audio/mp4; codecs="ac-3"'), ec3: this.mse('audio/mp4; codecs="ec-3"')
+            };
+            return this.cap;
+        },
+        /** Строка CODECS из мастер-плейлиста → годна ли (null — не понять). */
+        codecsOk: function (c) {
+            var cap = this.caps(), v = 0, a = 0, bad = false;
+            c = String(c || "").toLowerCase();
+            if (!c) return null;
+            c.split(",").forEach(function (x) {
+                x = x.replace(/^\s+|\s+$/g, "");
+                if (/^(avc1|avc3)/.test(x)) v = 1;
+                else if (/^(hvc1|hev1)/.test(x)) { if (cap.hevc) v = 1; else bad = true; }
+                else if (/^mp4a|^mp3/.test(x)) a = 1;
+                else if (/^ac-3/.test(x)) { if (cap.ac3) a = 1; }
+                else if (/^ec-3/.test(x)) { if (cap.ec3) a = 1; }
+                else if (/^(mp4v|vp0?9|av01)/.test(x)) bad = true;
+            });
+            return !bad && v && a ? true : false;
+        },
+        /** Скачать начало (до limit байт): cb(ошибка, Uint8Array, итоговый адрес). */
+        grab: function (url, limit, cb) {
+            var called = false;
+            function fin(err, a, u) { if (!called) { called = true; cb(err, a, u); } }
+            function join(chunks, n) {
+                var out = new Uint8Array(n), p = 0;
+                for (var i = 0; i < chunks.length && p < n; i++) { var c = chunks[i].subarray(0, n - p); out.set(c, p); p += c.length; }
+                return out;
+            }
+            if (window.fetch && window.ReadableStream) {
+                var ctrl = window.AbortController ? new AbortController() : null, chunks = [], got = 0;
+                fetch(url, { referrerPolicy: "no-referrer", signal: ctrl ? ctrl.signal : undefined }).then(function (r) {
+                    if (!r.ok) throw new Error("HTTP " + r.status);
+                    var fu = r.url || url, rd = r.body.getReader();
+                    function pump() {
+                        return rd.read().then(function (x) {
+                            if (x.done || got >= limit) {
+                                try { rd.cancel(); } catch (e) { }
+                                fin(null, join(chunks, Math.min(got, limit)), fu);
+                                try { if (ctrl) ctrl.abort(); } catch (e) { }
+                                return;
+                            }
+                            chunks.push(x.value); got += x.value.length;
+                            return pump();
+                        });
+                    }
+                    return pump();
+                })["catch"](function (e) { fin(e || "ошибка"); });
+                return;
+            }
+            var x = new XMLHttpRequest();
+            try {
+                x.open("GET", url, true);
+                x.responseType = "arraybuffer";
+                x.setRequestHeader("Range", "bytes=0-" + (limit - 1));
+                x.timeout = 20000;
+                x.onload = function () {
+                    if (x.status !== 200 && x.status !== 206) return fin("HTTP " + x.status);
+                    var a = new Uint8Array(x.response || new ArrayBuffer(0));
+                    fin(null, a.subarray(0, Math.min(a.length, limit)), x.responseURL || url);
+                };
+                x.onerror = x.ontimeout = function () { fin("нет связи"); };
+                x.send();
+            } catch (e) { fin(e); }
+        },
+        abs: function (rel, base) {
+            var m;
+            if (/^[a-z][a-z0-9+.\-]*:/i.test(rel)) return rel;
+            try { return new URL(rel, base).href; } catch (e) { }
+            m = /^([a-z]+:\/\/[^\/?#]+)([^?#]*)/i.exec(base);
+            if (!m) return rel;
+            if (rel.substring(0, 2) === "//") return base.split(":")[0] + ":" + rel;
+            if (rel.charAt(0) === "/") return m[1] + rel;
+            return m[1] + m[2].replace(/[^\/]*$/, "") + rel;
+        },
+        text: function (a) { var s = "", i; for (i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return s; },
+        /** Проверить канал: cb(итог, высота). */
+        check: function (url, cb) {
+            var self = this, done = false, timer = setTimeout(function () { fin(-1, 0); }, 30000);
+            function fin(st, h) { if (!done) { done = true; clearTimeout(timer); cb(st, h); } }
+            function seg(u, h) {
+                self.grab(u, 300000, function (err, a) {
+                    if (err || !a || !a.length) return fin(-1, h);
+                    var r = self.ts(a);
+                    if (!r) return fin(-1, h);
+                    fin(r.ok ? 1 : 0, r.h || h);
+                });
+            }
+            function playlist(u, depth, h) {
+                self.grab(u, 400000, function (err, a, fu) {
+                    var s, lines, i, l, best = null, vars = [], segs = [], m, attrs, okc;
+                    if (err || !a || !a.length) return fin(-1, h);
+                    if (a[0] === 0x47) return seg(u, h); // сразу поток MPEG-TS, а не плейлист
+                    s = self.text(a);
+                    if (s.indexOf("#EXTM3U") < 0) return fin(-1, h);
+                    lines = s.split(/\r?\n/);
+                    for (i = 0; i < lines.length; i++) {
+                        l = lines[i].replace(/^\s+|\s+$/g, "");
+                        if (l.indexOf("#EXT-X-STREAM-INF") === 0) {
+                            attrs = l; m = /RESOLUTION=\d+x(\d+)/i.exec(attrs);
+                            var c = /CODECS="([^"]*)"/i.exec(attrs), bw = /BANDWIDTH=(\d+)/i.exec(attrs);
+                            for (i++; i < lines.length && (!lines[i] || lines[i].charAt(0) === "#"); i++) { }
+                            if (i < lines.length) vars.push({ u: self.abs(lines[i].replace(/^\s+|\s+$/g, ""), fu), h: m ? +m[1] : 0, c: c ? c[1] : "", bw: bw ? +bw[1] : 0 });
+                        } else if (l.indexOf("#EXT-X-MAP") === 0) {
+                            return fin(1, h); // фрагменты MP4: кодеки не разобрать — считаем годным, высота — из мастера или названия
+                        } else if (l && l.charAt(0) !== "#") segs.push(l);
+                    }
+                    if (vars.length) {
+                        for (i = 0; i < vars.length; i++) if (!best || vars[i].bw > best.bw) best = vars[i];
+                        okc = self.codecsOk(best.c);
+                        if (okc === false && best.c) return fin(0, best.h);
+                        if (okc && best.h) return fin(1, best.h);
+                        if (depth > 1) return fin(-1, best.h || h);
+                        return playlist(best.u, depth + 1, best.h || h);
+                    }
+                    if (!segs.length) return fin(-1, h);
+                    seg(self.abs(segs[segs.length - 1], fu), h); // последний сегмент живого эфира
+                });
+            }
+            try { playlist(url, 0, 0); } catch (e) { fin(-1, 0); }
+        },
+        /** MPEG-TS: PAT → PMT (типы потоков) → PES видео → SPS. null — не разобрать. */
+        ts: function (b) {
+            var n = b.length, i = 0, pid, pusi, afc, p, pmt = -1, streams = null, vpid = -1, vtype = 0, pes = [], pesLen = 0, cap = this.caps();
+            while (i < 188 && i < n && !(b[i] === 0x47 && (i + 188 >= n || b[i + 188] === 0x47))) i++;
+            for (; i + 188 <= n; i += 188) {
+                if (b[i] !== 0x47) break;
+                pusi = b[i + 1] & 0x40; pid = ((b[i + 1] & 0x1f) << 8) | b[i + 2]; afc = (b[i + 3] >> 4) & 3; p = i + 4;
+                if (afc === 2 || afc === 0) continue;
+                if (afc === 3) p += b[p] + 1;
+                if (p >= i + 188) continue;
+                if (pid === 0 && pusi && pmt < 0) {
+                    p += b[p] + 1;
+                    var sl = ((b[p + 1] & 0x0f) << 8) | b[p + 2], q;
+                    for (q = p + 8; q + 4 <= p + 3 + sl - 4; q += 4) if (((b[q] << 8) | b[q + 1]) !== 0) { pmt = ((b[q + 2] & 0x1f) << 8) | b[q + 3]; break; }
+                    continue;
+                }
+                if (pid === pmt && pusi && !streams) {
+                    p += b[p] + 1;
+                    var l2 = ((b[p + 1] & 0x0f) << 8) | b[p + 2], end = Math.min(p + 3 + l2 - 4, i + 188), pil = ((b[p + 10] & 0x0f) << 8) | b[p + 11], r = p + 12 + pil;
+                    streams = [];
+                    while (r + 5 <= end) {
+                        var st = b[r], epid = ((b[r + 1] & 0x1f) << 8) | b[r + 2], eil = ((b[r + 3] & 0x0f) << 8) | b[r + 4], d = r + 5, de = r + 5 + eil;
+                        if (st === 0x06) { // «частный» поток: AC-3/E-AC-3 узнаются по дескриптору
+                            for (; d + 2 <= de; d += 2 + b[d + 1]) {
+                                if (b[d] === 0x6a) st = 0x81; else if (b[d] === 0x7a) st = 0x87;
+                                else if (b[d] === 0x05 && b[d + 2] === 0x41 && b[d + 3] === 0x43 && b[d + 4] === 0x2d && b[d + 5] === 0x33) st = 0x81;
+                            }
+                        }
+                        streams.push(st);
+                        if (vpid < 0 && (st === 0x1b || st === 0x24 || st === 0x02 || st === 0x01 || st === 0x10 || st === 0x42)) { vpid = epid; vtype = st; }
+                        r = de;
+                    }
+                    if (vtype !== 0x1b && vtype !== 0x24) break; // высоту дальше искать не нужно
+                    continue;
+                }
+                if (streams && pid === vpid && pesLen < 200000) {
+                    if (pusi && b[p] === 0 && b[p + 1] === 0 && b[p + 2] === 1) p += 9 + b[p + 8];
+                    if (p < i + 188) { pes.push(b.subarray(p, i + 188)); pesLen += i + 188 - p; }
+                }
+            }
+            if (!streams) return null;
+            var v = vtype === 0x1b || (vtype === 0x24 && cap.hevc), a = false;
+            streams.forEach(function (s) { if (s === 0x0f || s === 0x11 || s === 0x03 || s === 0x04 || (s === 0x81 && cap.ac3) || (s === 0x87 && cap.ec3)) a = true; });
+            var h = 0;
+            if (pes.length) {
+                var all = new Uint8Array(pesLen), o = 0;
+                pes.forEach(function (c) { all.set(c, o); o += c.length; });
+                h = this.height(all, vtype === 0x24);
+            }
+            return { ok: v && a, h: h };
+        },
+        /** Высота кадра из SPS (H.264 — NAL 7, HEVC — NAL 33); 0 — не нашли. */
+        height: function (a, hevc) {
+            var i, t, s, e, rb, k, z;
+            for (i = 0; i + 4 < a.length; i++) {
+                if (a[i] !== 0 || a[i + 1] !== 0 || a[i + 2] !== 1) continue;
+                t = hevc ? (a[i + 3] >> 1) & 0x3f : a[i + 3] & 0x1f;
+                if (t !== (hevc ? 33 : 7)) continue;
+                s = i + 3 + (hevc ? 2 : 1); e = Math.min(a.length, s + 200);
+                rb = []; z = 0;
+                for (k = s; k < e; k++) { // убрать 00 00 03
+                    if (z >= 2 && a[k] === 3) { z = 0; continue; }
+                    rb.push(a[k]); z = a[k] === 0 ? z + 1 : 0;
+                }
+                try { return hevc ? this.spsHevc(rb) : this.spsAvc(rb); } catch (x) { return 0; }
+            }
+            return 0;
+        },
+        bits: function (a) {
+            var p = 0;
+            var o = {
+                u: function (n) { var v = 0; while (n-- > 0) { v = v * 2 + ((a[p >> 3] >> (7 - (p & 7))) & 1); p++; } return v; },
+                ue: function () { var z = 0; while (o.u(1) === 0 && z < 32) z++; return Math.pow(2, z) - 1 + o.u(z); },
+                se: function () { var k = o.ue(); return k & 1 ? (k + 1) / 2 : -k / 2; }
+            };
+            return o;
+        },
+        spsAvc: function (a) {
+            var b = this.bits(a), prof = b.u(8), cf = 1, i, j, last, next, n, fmo, h, cropT = 0, cropB = 0;
+            b.u(16); b.ue();
+            if ([100, 110, 122, 244, 44, 83, 86, 118, 128, 138, 139, 134, 135].indexOf(prof) >= 0) {
+                cf = b.ue(); if (cf === 3) b.u(1);
+                b.ue(); b.ue(); b.u(1);
+                if (b.u(1)) for (i = 0; i < (cf === 3 ? 12 : 8); i++) if (b.u(1)) {
+                    last = 8; next = 8;
+                    for (j = 0; j < (i < 6 ? 16 : 64); j++) { if (next !== 0) next = (last + b.se() + 256) % 256; last = next === 0 ? last : next; }
+                }
+            }
+            b.ue();
+            var poc = b.ue();
+            if (poc === 0) b.ue();
+            else if (poc === 1) { b.u(1); b.se(); b.se(); n = b.ue(); for (i = 0; i < n; i++) b.se(); }
+            b.ue(); b.u(1); b.ue();
+            h = b.ue() + 1; fmo = b.u(1);
+            h = (2 - fmo) * h * 16;
+            if (!fmo) b.u(1);
+            b.u(1);
+            if (b.u(1)) { b.ue(); b.ue(); cropT = b.ue(); cropB = b.ue(); }
+            return h - (cropT + cropB) * (cf === 0 ? 1 : 2) * (2 - fmo);
+        },
+        spsHevc: function (a) {
+            var b = this.bits(a), msl, i, sp = [], sl = [], cf;
+            b.u(4); msl = b.u(3); b.u(1);
+            b.u(88); b.u(8);
+            for (i = 0; i < msl; i++) { sp[i] = b.u(1); sl[i] = b.u(1); }
+            if (msl > 0) for (i = msl; i < 8; i++) b.u(2);
+            for (i = 0; i < msl; i++) { if (sp[i]) b.u(88); if (sl[i]) b.u(8); }
+            b.ue(); cf = b.ue(); if (cf === 3) b.u(1);
+            b.ue();
+            return b.ue();
         }
     };
 
@@ -2120,7 +2485,7 @@
             if (m) return playFromGuide(parseInt(m[1], 10), parseInt(m[2], 10));
             // ▼ при любом просмотре — программа передач; то, что смотрели, идёт в ней окошком.
             m = /^down(?:\.(\d+))?$/.exec(data && typeof data.message === "string" ? data.message : "");
-            if (m && SPORT_APP) return act("player:button:content:execute"); // ▼ — программа канала
+            if (m && CAT_APP) return act("player:button:content:execute"); // ▼ — программа канала
             if (m) {
                 var w = playingCh;
                 playingCh = -1;
@@ -2137,7 +2502,7 @@
                 if (guideWin >= 0) { var g = guideWin; guideWin = -1; return guideArc ? resumeArc() : replayLive(g); }
                 return act("player:eject");
             }
-            if (data && data.message === "keep" && SPORT_APP) { playingCh = -1; return act("player:eject"); } // ▲ — к списку матчей
+            if (data && data.message === "keep" && CAT_APP) { playingCh = -1; return act("player:eject"); } // ▲ — к списку матчей
             if (data && data.message === "keep") {
                 // ▲ (видеоплагин): меню поверх канала — канал играет дальше (MSX показывает его окошком),
                 // выделена категория или избранное, откуда он запущен; ◄ ► и OK — как обычно.
@@ -2207,10 +2572,10 @@
                         return callback({ type: "list", headline: APP_NAME, items: [] });
                     case "start": // запуск из плитки: сразу меню (ссылки reference старые MSX не раскрывают)
                         dropOldEfir();
-                        if (SPORT_APP) return Sport.withData(function () { callback(menu()); });
+                        if (CAT_APP) return Sport.withData(function () { callback(menu()); });
                         return withPlaylist(menu);
                     case "menu":
-                        if (SPORT_APP) return Sport.withData(function () { callback(menu()); });
+                        if (CAT_APP) return Sport.withData(function () { callback(menu()); });
                         return withPlaylist(menu);
                     case "sp": // список матчей «Спорта сегодня»
                         return Sport.withData(function () { callback(Sport.list(parts.slice(1).join("."))); });

@@ -8,7 +8,7 @@
 
   python tools/epg_mirror.py --out _site/epg [--base http://veeiptv.duckdns.org/epg/]
 
-Копирует index.json, now.json и c/<id>.json для всех каналов из индекса.
+Копирует index.json, now.json, sport.json, films.json, series.json и c/<id>.json для всех каналов из индекса.
 Только стандартная библиотека Python 3.
 """
 import argparse
@@ -52,6 +52,15 @@ def main():
         print("all.xml.gz не скопирован: %s" % e)
         if os.path.exists(os.path.join(a.out, "all.xml.gz")):
             os.remove(os.path.join(a.out, "all.xml.gz"))
+
+    for name in ("sport.json", "films.json", "series.json"):  # списки «Спорта сегодня» и «Кино в эфире»
+        try:
+            with open(os.path.join(a.out, name), "wb") as f:
+                f.write(get(base + name))
+        except Exception as e:
+            print("%s не скопирован: %s" % (name, e))
+            if os.path.exists(os.path.join(a.out, name)):
+                os.remove(os.path.join(a.out, name))
 
     failed = []
 

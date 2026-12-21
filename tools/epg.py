@@ -11,6 +11,7 @@
   index.json      — названия каналов → id, логотипы каналов
   now.json        — что идёт сейчас и далее (окно «−2 ч … +12 ч» от времени сборки)
   all.xml.gz      — всё то же одним файлом XMLTV (Android-плеер)
+  films.json, series.json — фильмы и сериалы в эфире (приложение «Фильмы в эфире», tools/films.py)
   sport.json      — спортивные трансляции на 12 ч назад и 2 дня вперёд (приложение «Спорт сегодня», tools/sport.py)
   c/<id>.json     — полная программа канала: 8 дней назад … 3 дня вперёд (для архива)
 
@@ -29,7 +30,8 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import sport  # noqa: E402 (рядом в tools/)
+import films  # noqa: E402 (рядом в tools/)
+import sport  # noqa: E402
 from calendar import timegm
 from xml.sax.saxutils import escape
 
@@ -82,8 +84,8 @@ def open_source(src):
     return io.BytesIO(raw)
 
 
-def load(src, lo, hi, desc_from, desc_len):
-    """XMLTV → названия, логотипы и передачи каналов."""
+def load(src, lo, hi, desc_from, desc_len, cats=None):
+    """XMLTV → названия, логотипы и передачи каналов. cats — словарь: сюда (канал, начало) → категории передачи."""
     names, icons, progs = {}, {}, {}
     for _, el in ET.iterparse(open_source(src), events=("end",)):
         tag = el.tag
@@ -117,6 +119,10 @@ def load(src, lo, hi, desc_from, desc_len):
                                 if len(desc) > desc_len:
                                     desc = desc[: desc_len].rsplit(" ", 1)[0] + "…"
                         progs.setdefault(cid, []).append((s, e, title, desc))
+                        if cats is not None and s >= desc_from:
+                            cl = [c.text.strip() for c in el.findall("category") if c.text and c.text.strip()]
+                            if cl:
+                                cats[(cid, s)] = cl
             el.clear()
     return names, icons, progs
 
@@ -293,7 +299,8 @@ def main():
     # Окно «сейчас / далее»: сборка каждые 3 часа, запас — на случай пропущенного запуска.
     now_lo, now_hi = now - 90, now + 7 * 60
 
-    names, icons, progs = load(a.src, lo, hi, desc_from, a.desc_len)
+    cats = {}
+    names, icons, progs = load(a.src, lo, hi, desc_from, a.desc_len, cats)
     extra_ids = set()
     if a.extra:
         try:
@@ -352,6 +359,14 @@ def main():
         print("спорт: %d трансляций" % len(sp["e"]))
     except Exception as e:
         print("спорт пропущен: %s" % e)
+    try:  # «Фильмы в эфире» — тоже необязательная часть
+        fl, sr = films.build(progs, cats, safe_id, now)
+        for name, data in (("films.json", fl), ("series.json", sr)):
+            with open(os.path.join(a.out, name), "w", encoding="utf-8") as f:
+                json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
+        print("фильмы: %d, серии: %d" % (len(fl["e"]), len(sr["e"])))
+    except Exception as e:
+        print("фильмы пропущены: %s" % e)
     write_xmltv(os.path.join(a.out, "all.xml.gz"), names, icons, progs, now)
     print("каналов %d, файлов %d, названий %d, логотипов %d, %.0f с" % (len(names), files, len(by_name), len(icon_out), time.time() - t0))
 
