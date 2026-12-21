@@ -11,6 +11,7 @@
   index.json      — названия каналов → id, логотипы каналов
   now.json        — что идёт сейчас и далее (окно «−2 ч … +12 ч» от времени сборки)
   all.xml.gz      — всё то же одним файлом XMLTV (Android-плеер)
+  sport.json      — спортивные трансляции на 12 ч назад и 2 дня вперёд (приложение «Спорт сегодня», tools/sport.py)
   c/<id>.json     — полная программа канала: 8 дней назад … 3 дня вперёд (для архива)
 
 Время везде — минуты от 1970-01-01 UTC (целые числа, так файлы меньше).
@@ -26,6 +27,9 @@ import sys
 import time
 import urllib.request
 import xml.etree.ElementTree as ET
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sport  # noqa: E402 (рядом в tools/)
 from calendar import timegm
 from xml.sax.saxutils import escape
 
@@ -341,6 +345,13 @@ def main():
         json.dump(dict(meta, n=by_name, i=by_id, ip=prefix, ic=icon_out), f, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(a.out, "now.json"), "w", encoding="utf-8") as f:
         json.dump(dict(meta, d=now_out), f, ensure_ascii=False, separators=(",", ":"))
+    try:  # необязательная часть: ошибка в разборе спорта не должна ломать программу передач
+        sp = sport.build(progs, safe_id, set(), now)
+        with open(os.path.join(a.out, "sport.json"), "w", encoding="utf-8") as f:
+            json.dump(sp, f, ensure_ascii=False, separators=(",", ":"))
+        print("спорт: %d трансляций" % len(sp["e"]))
+    except Exception as e:
+        print("спорт пропущен: %s" % e)
     write_xmltv(os.path.join(a.out, "all.xml.gz"), names, icons, progs, now)
     print("каналов %d, файлов %d, названий %d, логотипов %d, %.0f с" % (len(names), files, len(by_name), len(icon_out), time.time() - t0))
 

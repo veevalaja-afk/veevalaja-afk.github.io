@@ -110,8 +110,16 @@
      * своё хранилище (избранное и настройки не смешиваются с IPTV Player).
      */
     var EFIR_APP = /\/efir\.html$/.test(SELF);
-    var APP_NAME = EFIR_APP ? "Эфир ТВ" : "IPTV Player";
-    var NS = EFIR_APP ? "efir." : "iptv.";
+    /**
+     * Отдельное приложение «Спорт сегодня» (msx/sport.html, стартовый адрес veeiptv.duckdns.org/sport):
+     * матчи из программы передач (epg/sport.json) на каналах своего плейлиста (вводится кодом, как здесь).
+     * Своё хранилище; без избранного, скрытых каналов и сверки настроек.
+     */
+    var SPORT_APP = /\/sport\.html$/.test(SELF);
+    var APP_NAME = EFIR_APP ? "Эфир ТВ" : SPORT_APP ? "Спорт сегодня" : "IPTV Player";
+    var NS = EFIR_APP ? "efir." : SPORT_APP ? "sport." : "iptv.";
+    var FLAG = EFIR_APP ? "efirtv" : SPORT_APP ? "sport" : "iptv";
+    var LOGO = BASE + "img/" + (SPORT_APP ? "sport-logo.png" : "logo.png") + IMGV;
     var Store = {
         get: function (k, def) {
             try { var v = localStorage.getItem(NS + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; }
@@ -320,7 +328,7 @@
      * по нему видно, что изменили здесь, а что — на другом устройстве. */
     var Sync = (function () {
         var KEYS = ["fav", "favg", "hg", "hc"], running = false, quiet = false, timers = {}, pulled = {}, st = {};
-        function on() { return !!SYNC_URL && !EFIR_APP; }
+        function on() { return !!SYNC_URL && !EFIR_APP && !SPORT_APP; }
         function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
         function isMap(k) { return k === "favg"; }
         /** Только наши поля правильного вида: чужие или битые данные не должны ломать плеер. */
@@ -862,6 +870,7 @@
             "button:play_pause:display": "true"
         };
         seekButtons(p);
+        if (SPORT_APP) Sport.props(p);
         if (logo) { p["info:image"] = logo; p["info:size"] = "small"; p["info:round"] = "false"; }
         return p;
     }
@@ -1067,13 +1076,18 @@
         var list = playlists(), cur = playlistById(currentId()), m = [], i, cnt = {}, vis, hg, f;
         if (!cur) {
             return {
-                transparent: 2, logo: BASE + "img/logo.png" + IMGV, logoSize: "large", headline: APP_NAME, extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
+                transparent: 2, logo: LOGO, logoSize: "large", headline: APP_NAME, extension: CLOCK, flag: FLAG, background: BG, style: "flat-separator", menu: SPORT_APP ? [
+                    { icon: "vpn-key", label: "Ввести код плейлиста", data: req("kbd.code") },
+                    { icon: "add", label: "Или добавить ссылкой", data: req("kbd.add") },
+                    { icon: "help-outline", label: "О программе", data: req("about") }
+                ] : [
                     { icon: "add", label: "Добавить плейлист", data: req("kbd.add") },
                     { icon: "vpn-key", label: "Или ввести код", data: req("kbd.code") },
                     { icon: "help-outline", label: "О программе", data: req("about") }
                 ]
             };
         }
+        if (SPORT_APP) return Sport.menu(cur);
         Sync.pull();
         if (PL) {
             vis = visible(); hg = hiddenGroups(); f = favIds().length;
@@ -1093,7 +1107,7 @@
         m.push({ icon: "settings", label: "Настройки", data: req("settings") });
         if (!PL) m.unshift({ icon: "error", label: "Плейлист не загружен", data: errorContent(loadError || "нет связи") });
         for (i = 0; i < m.length; i++) if (typeof m[i].data === "string") m[i].id = menuItemId(m[i].data);
-        return { transparent: 2, logo: BASE + "img/logo.png" + IMGV, logoSize: "large", headline: EFIR_APP ? APP_NAME : esc(cur.name), extension: CLOCK, flag: EFIR_APP ? "efirtv" : "iptv", background: BG, style: "flat-separator", menu: m };
+        return { transparent: 2, logo: LOGO, logoSize: "large", headline: EFIR_APP ? APP_NAME : esc(cur.name), extension: CLOCK, flag: FLAG, background: BG, style: "flat-separator", menu: m };
     }
 
     /**
@@ -1105,7 +1119,7 @@
     function menuAction() {
         var m = menu().menu, focus = "item:default", i;
         for (i = 0; i < m.length; i++) if (menuAt && m[i].id === menuItemId(menuAt)) focus = m[i].id;
-        return "replace:menu:" + (EFIR_APP ? "efirtv" : "iptv") + ":" + req("menu") + ">" + focus;
+        return "replace:menu:" + FLAG + ":" + req("menu") + ">" + focus;
     }
     function replaceMenu() { act(menuAction()); }
     /** Назад и обновить меню. Плейлист мог смениться — меню строим по уже загруженному. */
@@ -1266,9 +1280,9 @@
                 if (!ext) items.push(extLaunch({ icon: "open-in-new", label: "Смотреть во внешнем плеере (VLC)" }, ch.u));
                 items.push({ id: "extch", icon: ext ? "check-box" : "check-box-outline-blank", label: "Всегда открывать этот канал в VLC", action: "interaction:commit", data: { a: "extch", i: i } });
             }
-            items.push({ id: "fav", icon: fav ? "star" : "star-border", label: fav ? "Убрать из избранного" : "Добавить в избранное", action: "interaction:commit", data: { a: "fav", i: i } });
-            if (fav && fpos > 0 && (ff < 0 || favFolder(fl[fpos - 1], fmap) === ff)) items.push({ icon: "arrow-upward", label: "Избранное: выше (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: -1 } });
-            if (fav && fpos >= 0 && fpos < fl.length - 1 && (ff < 0 || favFolder(fl[fpos + 1], fmap) === ff)) items.push({ icon: "arrow-downward", label: "Избранное: ниже (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: 1 } });
+            if (!SPORT_APP) items.push({ id: "fav", icon: fav ? "star" : "star-border", label: fav ? "Убрать из избранного" : "Добавить в избранное", action: "interaction:commit", data: { a: "fav", i: i } });
+            if (!SPORT_APP && fav && fpos > 0 && (ff < 0 || favFolder(fl[fpos - 1], fmap) === ff)) items.push({ icon: "arrow-upward", label: "Избранное: выше (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: -1 } });
+            if (!SPORT_APP && fav && fpos >= 0 && fpos < fl.length - 1 && (ff < 0 || favFolder(fl[fpos + 1], fmap) === ff)) items.push({ icon: "arrow-downward", label: "Избранное: ниже (сейчас № " + (fpos + 1) + ")", action: "interaction:commit", data: { a: "favmove", i: i, d: 1 } });
             if (off > -7) items.push({ icon: "chevron-left", label: "← " + dayLabel(off - 1), action: "panel:" + req("epg." + i + "." + (off - 1)) });
             if (!list) items.push({ icon: "info", label: "Нет программы передач для этого канала" });
             else {
@@ -1299,7 +1313,7 @@
                 }
             }
             if (off < 2) items.push({ icon: "chevron-right", label: dayLabel(off + 1) + " →", action: "panel:" + req("epg." + i + "." + (off + 1)) });
-            items.push({ icon: "visibility-off", label: "Скрыть канал", action: "interaction:commit", data: { a: "hidech", i: i } });
+            if (!SPORT_APP) items.push({ icon: "visibility-off", label: "Скрыть канал", action: "interaction:commit", data: { a: "hidech", i: i } });
             cb({
                 headline: esc(ch.n) + " — " + dayLabel(off), cache: false,
                 template: { type: "control", layout: "0,0,8,1" },
@@ -1325,6 +1339,7 @@
             "button:play_pause:display": "true"
         };
         seekButtons(r);
+        if (SPORT_APP) Sport.props(r);
         if (logo) { r["info:image"] = logo; r["info:size"] = "small"; r["info:round"] = "false"; }
         return r;
     }
@@ -1362,18 +1377,19 @@
         return {
             type: "list", headline: "Настройки", extension: CLOCK, cache: false,
             template: { type: "control", layout: "0,0,12,1" },
-            items: [
+            items: (SPORT_APP ? [] : [
                 { icon: "folder", label: "Скрыть / показать категории", extensionLabel: hg ? "скрыто " + hg : "", action: "content:" + req("hidegroups") },
                 { icon: "visibility-off", label: "Скрытые каналы", extensionLabel: String(hc), action: "content:" + req("hiddench") },
-                { icon: "star", label: "Редактировать избранное", extensionLabel: PL ? String(favIds().length) : "", action: "content:" + req("favedit") },
+                { icon: "star", label: "Редактировать избранное", extensionLabel: PL ? String(favIds().length) : "", action: "content:" + req("favedit") }
+            ]).concat([
                 { id: "clock", icon: "schedule", label: "Часы на экране плеера", extensionLabel: clockOn() ? "вкл" : "выкл", action: "interaction:commit", data: { a: "clock" } },
                 { id: "clockpos", icon: "open-with", label: "Где показывать часы", extensionLabel: CLOCK_NAMES[clockPos()], action: "interaction:commit", data: { a: "clockpos" } },
-                { id: "player", icon: "smart-display", label: "Видеоплеер", extensionLabel: PLAYER_NAMES[playerMode()], action: "interaction:commit", data: { a: "player" } },
-            ].concat(Sync.on() && PL ? [
+                { id: "player", icon: "smart-display", label: "Видеоплеер", extensionLabel: PLAYER_NAMES[playerMode()], action: "interaction:commit", data: { a: "player" } }
+            ]).concat(Sync.on() && PL ? [
                 { id: "sync", icon: "cloud-done", label: "Настройки на всех устройствах", extensionLabel: Sync.label(), action: "interaction:commit", data: { a: "sync" } }
             ] : [], [
                 { icon: "refresh", label: EFIR_APP ? "Обновить список каналов" : "Обновить плейлист", action: "interaction:commit", data: { a: "plreload" } },
-                { icon: "event-note", label: "Обновить программу передач", action: "interaction:commit", data: { a: "epgreload" } },
+                { icon: "event-note", label: SPORT_APP ? "Обновить список матчей" : "Обновить программу передач", action: "interaction:commit", data: { a: "epgreload" } },
                 { icon: "help-outline", label: "О программе", action: "content:" + req("about") }
             ])
         };
@@ -1494,6 +1510,7 @@
         return { type: "list", headline: "Скрытые каналы: OK — вернуть / скрыть", extension: CLOCK, cache: false, template: { type: "control", layout: "0,0,12,1" }, items: items };
     }
     function aboutContent() {
+        if (SPORT_APP) return Sport.about();
         return {
             type: "pages", headline: APP_NAME + " " + VERSION, extension: CLOCK,
             pages: [{
@@ -1863,15 +1880,209 @@
                     if (changed) replaceMenu();
                 });
                 break;
+            case "spok":
+                Sport.play(d.n);
+                break;
             case "epgreload":
+                Sport.data = null;
                 Epg.index = null; Epg.now = null; Epg.full = {}; Epg.fullOrder = [];
                 if (PL) PL.bound = null;
-                Epg.ensure(function () { if (Epg.now) { ok("Программа передач обновлена"); replaceMenu(); } else warn("Программа передач недоступна"); });
+                Epg.ensure(function () {
+                    if (!Epg.now) return warn("Программа передач недоступна");
+                    if (!SPORT_APP) { ok("Программа передач обновлена"); return replaceMenu(); }
+                    Sport.ensure(function () { if (Sport.data) { ok("Список матчей обновлён"); replaceMenu(); } else warn("Список матчей недоступен"); });
+                });
                 break;
         }
     }
 
     /** Плеер загрузил видео: запоминаем канал и обновляем «сейчас/далее». */
+    /* -------------------- «Спорт сегодня» (msx/sport.html) -------------------
+     * epg/sport.json собирает tools/sport.py вместе с программой передач: [начало, длительность, вид,
+     * турнир, матч, [id каналов программы], признаки: 1 — повтор, 2 — «прямая трансляция»].
+     * Показываем только матчи, которые идут на каналах своего плейлиста.
+     */
+    var Sport = {
+        data: null, at: 0, loading: false, waiters: [], shown: [],
+        /** sport.json — раз в 30 минут (сборка на сайте раз в 3 часа). */
+        ensure: function (cb) {
+            var self = this;
+            if (this.data && new Date().getTime() - this.at < 30 * 60000) return cb();
+            this.waiters.push(cb);
+            if (this.loading) return;
+            this.loading = true;
+            httpJson(EPG + "sport.json?t=" + Math.floor(new Date().getTime() / 600000), 30000, function (err, d) {
+                var w = self.waiters;
+                self.waiters = []; self.loading = false;
+                if (!err && d && d.e && d.k) { self.data = d; self.at = new Date().getTime(); }
+                for (var i = 0; i < w.length; i++) w[i]();
+            });
+        },
+        /** Плейлист, программа (сопоставить каналы) и матчи — потом строим экран. */
+        withData: function (build) {
+            var self = this;
+            loadPlaylist(false, function (err) {
+                loadError = err;
+                if (!PL) return build();
+                Epg.ensure(function () { self.ensure(build); });
+            });
+        },
+        /** id канала в программе → каналы плейлиста (без «+2» и т. п.: у них другое время). */
+        chMap: function () {
+            var m = {}, i, ch;
+            if (!PL) return m;
+            if (PL.sportMap && PL.sportMap.ix === Epg.index) return PL.sportMap.m;
+            for (i = 0; i < PL.channels.length; i++) {
+                ch = PL.channels[i];
+                if (ch.e && !ch.sh) (m[ch.e] = m[ch.e] || []).push(i);
+            }
+            PL.sportMap = { ix: Epg.index, m: m };
+            return m;
+        },
+        /** Матчи с каналами плейлиста: { s, d, k, tour, match, f, ch: [номера каналов] }. */
+        events: function () {
+            var d = this.data, map = this.chMap(), out = [], i, j, e, ch, seen;
+            if (!d) return out;
+            for (i = 0; i < d.e.length; i++) {
+                e = d.e[i]; ch = []; seen = {};
+                for (j = 0; j < e[5].length; j++) (map[e[5][j]] || []).forEach(function (c) { if (!seen[c]) { seen[c] = 1; ch.push(c); } });
+                if (ch.length) out.push({ s: e[0], d: e[1], k: e[2], tour: e[3], match: e[4], f: e[6], ch: ch });
+            }
+            return out;
+        },
+        /** Выборки: now — идут и начнутся в ближайшие сутки, k<N> — то же по виду спорта, tm — завтра, rec — уже прошли (запись). */
+        pick: function (key) {
+            var all = this.events(), t = nowMin(), out = [], i, e, m = /^k(\d+)$/.exec(key), self = this;
+            for (i = 0; i < all.length; i++) {
+                e = all[i];
+                if (key === "tm") { if (e.s >= midnight(1) && e.s < midnight(2)) out.push(e); continue; }
+                if (key === "rec") { if (e.s + e.d <= t && self.recCh(e) >= 0) out.push(e); continue; }
+                if (e.s + e.d <= t || e.s >= t + DAY) continue;
+                if (m && e.k !== parseInt(m[1], 10)) continue;
+                out.push(e);
+            }
+            if (key === "rec") out.reverse(); // сначала недавние
+            return out;
+        },
+        /** Канал матча с записью в архиве (-1 — нет). */
+        recCh: function (e) {
+            for (var j = 0; j < e.ch.length; j++) if (hasRecord(PL.channels[e.ch[j]], [e.s, e.d])) return e.ch[j];
+            return -1;
+        },
+        menu: function (cur) {
+            var m = [], d = this.data, cnt = {}, now, i, k;
+            if (PL && d) {
+                now = this.pick("now");
+                for (i = 0; i < now.length; i++) cnt[now[i].k] = (cnt[now[i].k] || 0) + 1;
+                m.push({ icon: "sports", label: "Сейчас и скоро", extensionLabel: String(now.length), data: req("sp.now") });
+                for (k = 0; k < d.k.length; k++) if (cnt[k]) m.push({ icon: this.icon(k), label: esc(d.k[k]), extensionLabel: String(cnt[k]), data: req("sp.k" + k) });
+                m.push({ type: "separator" });
+                m.push({ icon: "event", label: "Завтра", extensionLabel: String(this.pick("tm").length), data: req("sp.tm") });
+                m.push({ icon: "history", label: "Записи", extensionLabel: String(this.pick("rec").length), data: req("sp.rec") });
+                m.push({ type: "separator" });
+            }
+            m.push({ icon: "playlist-play", label: "Плейлисты", extensionLabel: esc(cur.name), data: req("pls") });
+            m.push({ icon: "settings", label: "Настройки", data: req("settings") });
+            if (!PL) m.unshift({ icon: "error", label: "Плейлист не загружен", data: errorContent(loadError || "нет связи") });
+            else if (!d) m.unshift({ icon: "error", label: "Список матчей не загрузился", data: errorContent("Список матчей недоступен — попробуйте позже") });
+            for (i = 0; i < m.length; i++) if (typeof m[i].data === "string") m[i].id = menuItemId(m[i].data);
+            return { transparent: 2, logo: LOGO, logoSize: "large", headline: APP_NAME, extension: CLOCK, flag: FLAG, background: BG, style: "flat-separator", menu: m };
+        },
+        icon: function (k) {
+            var n = (this.data.k[k] || "").toLowerCase();
+            return { "футбол": "sports-soccer", "хоккей": "sports-hockey", "баскетбол": "sports-basketball", "волейбол": "sports-volleyball",
+                "теннис": "sports-tennis", "единоборства": "sports-mma", "гандбол": "sports-handball", "зимние виды": "downhill-skiing",
+                "автоспорт": "sports-motorsports" }[n] || "emoji-events";
+        },
+        list: function (key) {
+            var d = this.data, ev, items = [], i, e, t = nowMin(), title, hd = { now: "Сейчас и скоро", tm: "Завтра", rec: "Записи — матчи, которые уже прошли" }[key];
+            if (!PL) return errorContent(loadError || "Плейлист не загружен");
+            if (!d) return errorContent("Список матчей недоступен — попробуйте позже");
+            if (!hd && /^k\d+$/.test(key)) hd = esc(d.k[parseInt(key.substring(1), 10)] || "Спорт");
+            ev = this.pick(key);
+            this.shown = ev;
+            for (i = 0; i < ev.length; i++) items.push(this.item(ev[i], i, t, key));
+            if (!items.length) items.push({ type: "button", icon: "info", title: key === "rec" ? "Записей нет: у каналов плейлиста нет архива или матчи ещё не прошли" : "На каналах вашего плейлиста матчей нет", action: "back" });
+            return {
+                type: "list", headline: hd, extension: CLOCK, cache: false,
+                template: { layout: "0,0,12,1", color: C.card, imageWidth: 1.3, imageFiller: "fit", progressColor: C.accent, progressBackColor: C.barBack, progress: -1 },
+                items: items
+            };
+        },
+        item: function (e, n, t, key) {
+            var live = e.s <= t && t < e.s + e.d, ch = PL.channels[e.ch[0]], names = [], j, head, logo = Epg.logo(ch);
+            for (j = 0; j < e.ch.length && j < 2; j++) names.push(esc(PL.channels[e.ch[j]].n));
+            if (e.ch.length > 2) names.push("ещё " + (e.ch.length - 2));
+            if (live) head = "{ico:msx-red:fiber-manual-record} " + hm(e.s);
+            else if (key === "rec") head = "{ico:history} " + (dayOf(e.s) === 0 ? "" : dayLabel(dayOf(e.s)).toLowerCase() + " ") + hm(e.s);
+            else head = (dayOf(e.s) === 0 ? "" : dayLabel(dayOf(e.s)) + " ") + hm(e.s);
+            var it = {
+                // По одной строке: перенос выталкивает текст за верх карточки (MSX прижимает его к низу).
+                title: head + "  " + oneLine(esc(e.match), 64),
+                titleFooter: "{col:msx-white-soft}" + oneLine(names.join(", ") + (e.f & 1 ? " · повтор" : e.f & 2 ? " · прямой эфир" : "") + " · " +
+                    esc(this.data.k[e.k]) + (e.tour ? " · " + esc(e.tour) : ""), 100) + "{col}",
+                image: logo || null,
+                action: "interaction:commit", data: { a: "spok", n: n }
+            };
+            if (!logo) it.icon = "live-tv";
+            if (live) it.progress = Math.max(0, Math.min(1, (t - e.s) / e.d));
+            return it;
+        },
+        /** OK на матче: идёт или вот-вот начнётся — эфир (◄ ► — другие каналы с этим матчем); прошёл — запись; позже — когда и где. */
+        play: function (n) {
+            var e = this.shown[n], t = nowMin(), items = [], j, i, ch, it, p, label;
+            if (!e || !PL) return;
+            label = esc(e.match);
+            if (e.s + e.d <= t) {
+                i = this.recCh(e);
+                if (i < 0) return warn("Записи нет: у канала нет архива");
+                ch = PL.channels[i]; p = [e.s, e.d, e.match, e.tour];
+                it = setPlay({ title: label, playerLabel: esc(ch.n) + " — " + label, image: Epg.logo(ch), properties: archiveProps(ch, i, p) },
+                    archiveUrl(ch, e.s, e.d), ch, { ts: e.s, te: e.s + e.d });
+                it.focus = true;
+                if (!/^(video|audio):/.test(it.action)) return act(it.action, it.data);
+                return sendPlaylist([it]);
+            }
+            if (e.s - t > 15) {
+                return info(label + ": " + (dayOf(e.s) === 0 ? "сегодня" : dayLabel(dayOf(e.s)).toLowerCase()) + " в " + hm(e.s) + " — " + esc(PL.channels[e.ch[0]].n));
+            }
+            for (j = 0; j < e.ch.length; j++) {
+                i = e.ch[j]; ch = PL.channels[i];
+                it = setPlay({ title: esc(ch.n), playerLabel: esc(ch.n) + " — " + label, image: Epg.logo(ch), properties: liveProps(ch, i) }, ch.u, ch, liveLine(ch));
+                if (j === 0) it.focus = true;
+                items.push(it);
+            }
+            if (!/^(video|audio):/.test(items[0].action)) return act(items[0].action, items[0].data); // VLC и т.п.
+            sendPlaylist(items);
+        },
+        /** В плеере нет избранного и «скрыть канал». */
+        props: function (p) {
+            p["button:speed:display"] = "false";
+            delete p["button:speed:icon"]; delete p["button:speed:action"];
+            p["button:restart:display"] = "false";
+            delete p["button:restart:icon"]; delete p["button:restart:action"];
+        },
+        about: function () {
+            return {
+                type: "pages", headline: APP_NAME + " " + VERSION, extension: CLOCK,
+                pages: [{
+                    items: [{
+                        type: "default", layout: "0,0,12,5", color: "msx-glass", headline: "Как пользоваться",
+                        text: [
+                            "{ico:sports} Матчи и соревнования из программы передач — только те, что идут на каналах вашего плейлиста.{br}",
+                            "{ico:msx-red:fiber-manual-record} идёт сейчас, {ico:history} уже прошёл (запись, если у канала есть архив). «Повтор» — этот матч уже показывали раньше.{br}",
+                            "{ico:live-tv} OK на матче — смотреть. Если матч на нескольких каналах — ◄ ► в плеере переключают их. До начала больше 15 минут — покажем, когда и где.{br}",
+                            "В плеере: ▲ — к списку матчей, ▼ — программа канала, OK — панель, «Назад» — выйти.{br}{br}",
+                            "{ico:vpn-key} Плейлист — по коду (как в IPTV Player) или ссылкой: «Плейлисты».{br}",
+                            "Прямой ли это эфир, программа передач обычно не пишет — время и каналы точные, а «прямой эфир» отмечен, только где он указан.{br}",
+                            "Источник: программа передач epg.one и iptvx.one, обновляется каждые 3 часа."
+                        ]
+                    }, { type: "button", layout: "0,5,3,1", icon: "arrow-back", label: "Назад", action: "back" }]
+                }]
+            };
+        }
+    };
+
     function onVideoLoad(infoData) {
         var i = TVXPropertyTools.getNum(infoData, "iptv:ch", -1), ch;
         if (!PL || i < 0 || !PL.channels[i]) return;
@@ -1909,6 +2120,7 @@
             if (m) return playFromGuide(parseInt(m[1], 10), parseInt(m[2], 10));
             // ▼ при любом просмотре — программа передач; то, что смотрели, идёт в ней окошком.
             m = /^down(?:\.(\d+))?$/.exec(data && typeof data.message === "string" ? data.message : "");
+            if (m && SPORT_APP) return act("player:button:content:execute"); // ▼ — программа канала
             if (m) {
                 var w = playingCh;
                 playingCh = -1;
@@ -1925,6 +2137,7 @@
                 if (guideWin >= 0) { var g = guideWin; guideWin = -1; return guideArc ? resumeArc() : replayLive(g); }
                 return act("player:eject");
             }
+            if (data && data.message === "keep" && SPORT_APP) { playingCh = -1; return act("player:eject"); } // ▲ — к списку матчей
             if (data && data.message === "keep") {
                 // ▲ (видеоплагин): меню поверх канала — канал играет дальше (MSX показывает его окошком),
                 // выделена категория или избранное, откуда он запущен; ◄ ► и OK — как обычно.
@@ -1994,9 +2207,13 @@
                         return callback({ type: "list", headline: APP_NAME, items: [] });
                     case "start": // запуск из плитки: сразу меню (ссылки reference старые MSX не раскрывают)
                         dropOldEfir();
+                        if (SPORT_APP) return Sport.withData(function () { callback(menu()); });
                         return withPlaylist(menu);
                     case "menu":
+                        if (SPORT_APP) return Sport.withData(function () { callback(menu()); });
                         return withPlaylist(menu);
+                    case "sp": // список матчей «Спорта сегодня»
+                        return Sport.withData(function () { callback(Sport.list(parts.slice(1).join("."))); });
                     case "over": // меню поверх плеера (▲): выделить пункт, из которого запущен канал
                         overOpen = true;
                         return withPlaylist(function () {

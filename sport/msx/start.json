@@ -1,0 +1,9 @@
+{
+    "name": "Спорт сегодня",
+    "version": "1.0.0",
+    "parameter": "menu:request:interaction:start@http://veeiptv.duckdns.org/msx/sport.html",
+    "launcher": {
+        "image": "http://veeiptv.duckdns.org/msx/img/sport-tile.png",
+        "color": "#0F1420"
+    }
+}
