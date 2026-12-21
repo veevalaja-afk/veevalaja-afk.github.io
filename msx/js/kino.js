@@ -480,7 +480,13 @@
                     clockParam() + "&t=" + encodeURIComponent(Det.eps.length ? it.title + " — " + e.title : it.title) +
                     "&fid=" + e.fid + (Det.eps.length ? "&s=" + it.fid : "") + (start ? "&pos=" + start : "") + (k + 1 < list.length ? "&nx=1" : ""),
                 // «Назад» в плеере на Android до страницы не доходит — MSX уводит плеер в фон: закрываем его и обновляем карточку.
-                properties: { "trigger:background": "interaction:commit:message:kexit" }
+                // Панель MSX не показываем: у плеера своя (kvideo.js), две накладывались друг на друга.
+                properties: {
+                    "control:load": "silent",
+                    "trigger:background": "interaction:commit:message:kexit",
+                    "trigger:player": "player:commit:message:pl",
+                    "trigger:foreground": "player:commit:message:fg"
+                }
             });
         }
         items[0].focus = true;

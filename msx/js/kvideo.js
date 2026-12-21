@@ -2,7 +2,7 @@
  * Видеоплагин «Кинозала» для MSX (ES5) — повторяет плеер Android-версии:
  *   OK — пауза / продолжить, ◄ ► — перемотка (держать — шаг растёт 10 с → 30 с → 1 мин → 3 мин),
  *   ▲ ▼ — меню «Качество / Звук», Назад — выход. Панель со шкалой сама прячется через 4 с.
- * Кнопки пульта забирает страница плагина (фокус на себе): панель MSX не нужна.
+ * Кнопки пульта забирает страница плагина (фокус на себе): панель MSX не нужна и всегда скрыта.
  * Качество по умолчанию — максимальное. Выбор качества и озвучки — общий для всех фильмов (localStorage).
  * Позиция просмотра пишется в localStorage («kino.pos.<fid>») — её читает меню (kino.js).
  * Параметры: ?url=<master.m3u8>&t=<название>&fid=<id>&s=<id сериала>&pos=<с>&nx=1 (есть следующая серия)
@@ -278,8 +278,8 @@ function KinoVideo() {
         updatePause();
     }
     function onPaused() {
+        // О паузе MSX не сообщаем: на смену состояния он показывает свою панель поверх нашей.
         TVXVideoPlugin.stopLoading();
-        TVXVideoPlugin.setState(TVXVideoState.PAUSED);
         updatePause();
         save(false);
     }
@@ -352,6 +352,7 @@ function KinoVideo() {
         // Фокус ушёл к MSX (например, показалась его панель) — забираем обратно: всё управление здесь.
         window.addEventListener("blur", function () { setTimeout(grab, 200); });
         grab();
+        TVXVideoPlugin.executeAction("player:hide"); // панель MSX, открытая при запуске
         TVXVideoPlugin.startLoading();
         if (window.Hls && Hls.isSupported()) startHls(url);
         else {
@@ -380,8 +381,11 @@ function KinoVideo() {
     this.isMuted = function () { return player ? player.muted : false; };
     this.getSpeed = function () { return 1; };
     this.setSpeed = function () { };
-    /** На экране снова только видео — кнопки опять наши. */
-    this.handleData = function () { grab(); };
+    /** «pl» — MSX открыл свою панель: сразу убираем, у «Кинозала» панель своя. «fg» — снова только видео. Кнопки всегда наши. */
+    this.handleData = function (data) {
+        if (data && data.message === "pl") TVXVideoPlugin.executeAction("player:hide");
+        grab();
+    };
     this.getUpdateData = function () {
         return { position: this.getPosition(), duration: this.getDuration(), speed: 1 };
     };
