@@ -7,6 +7,7 @@
 Результат (в папке --out):
   index.json      — названия каналов → id, логотипы каналов
   now.json        — что идёт сейчас и далее (окно «−2 ч … +12 ч» от времени сборки)
+  all.xml.gz      — всё то же одним файлом XMLTV (Android-плеер)
   c/<id>.json     — полная программа канала: 8 дней назад … 3 дня вперёд (для архива)
 
 Время везде — минуты от 1970-01-01 UTC (целые числа, так файлы меньше).
@@ -23,6 +24,7 @@ import time
 import urllib.request
 import xml.etree.ElementTree as ET
 from calendar import timegm
+from xml.sax.saxutils import escape
 
 QUALITY = {"fhd", "uhd", "hd", "sd", "4k", "8k", "hevc", "h265", "orig", "original"}
 CYR = re.compile("[а-яё]", re.I)
@@ -195,6 +197,25 @@ def add_extra(names, icons, progs, extra, now):
     return added
 
 
+def write_xmltv(path, names, icons, progs, now):
+    """Та же дополненная программа одним файлом XMLTV — для Android-плеера (и любых других).
+    Описания — только на полтора суток вокруг «сейчас»: файл заметно меньше."""
+    near = 36 * 60
+    esc = lambda t: escape("".join(c for c in t if c >= " "), {'"': "&quot;"})
+    stamp = lambda t: time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(t * 60))
+    with gzip.open(path, "wt", encoding="utf-8", compresslevel=6) as f:
+        f.write('<?xml version="1.0" encoding="UTF-8"?>\n<tv>\n')
+        for cid in progs:
+            f.write('<channel id="%s">%s%s</channel>\n' % (
+                esc(cid), "".join("<display-name>%s</display-name>" % esc(n) for n in names.get(cid, [])),
+                '<icon src="%s"/>' % esc(icons[cid]) if cid in icons else ""))
+        for cid, lst in progs.items():
+            for s, e, title, desc in lst:
+                f.write('<programme start="%s" stop="%s" channel="%s"><title>%s</title>%s</programme>\n' % (
+                    stamp(s), stamp(e), esc(cid), esc(title), "<desc>%s</desc>" % esc(desc) if desc and now - near < s < now + near else ""))
+        f.write("</tv>\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default="http://cdn.epg.one/epg.xml.gz")
@@ -226,7 +247,7 @@ def main():
     files = 0
     for cid, lst in progs.items():
         sid = safe_id(cid)
-        clean = tidy(lst)
+        clean = progs[cid] = tidy(lst)
         rows = []
         for s, e, title, desc in clean:
             r = [s, e - s, title]
@@ -258,6 +279,7 @@ def main():
         json.dump(dict(meta, n=by_name, i=by_id, ip=prefix, ic=icon_out), f, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(a.out, "now.json"), "w", encoding="utf-8") as f:
         json.dump(dict(meta, d=now_out), f, ensure_ascii=False, separators=(",", ":"))
+    write_xmltv(os.path.join(a.out, "all.xml.gz"), names, icons, progs, now)
     print("каналов %d, файлов %d, названий %d, логотипов %d, %.0f с" % (len(names), files, len(by_name), len(icon_out), time.time() - t0))
 
 

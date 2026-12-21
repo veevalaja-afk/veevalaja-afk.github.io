@@ -45,6 +45,14 @@ def main():
         with open(os.path.join(a.out, name), "wb") as f:
             f.write(data)
 
+    try:  # файл для Android-плеера; нет его — не повод бросать копирование
+        with open(os.path.join(a.out, "all.xml.gz"), "wb") as f:
+            f.write(get(base + "all.xml.gz"))
+    except Exception as e:
+        print("all.xml.gz не скопирован: %s" % e)
+        if os.path.exists(os.path.join(a.out, "all.xml.gz")):
+            os.remove(os.path.join(a.out, "all.xml.gz"))
+
     failed = []
 
     def one(cid):
