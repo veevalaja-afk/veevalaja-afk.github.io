@@ -205,7 +205,9 @@ def write_xmltv(path, names, icons, progs, now):
     stamp = lambda t: time.strftime("%Y%m%d%H%M%S +0000", time.gmtime(t * 60))
     with gzip.open(path, "wt", encoding="utf-8", compresslevel=6) as f:
         f.write('<?xml version="1.0" encoding="UTF-8"?>\n<tv>\n')
-        for cid in progs:
+        # Каналы без передач — в конце и только ради логотипа: при одинаковых названиях
+        # плеер берёт первый, то есть тот, у которого программа есть.
+        for cid in list(progs) + [c for c in names if c not in progs and c in icons]:
             f.write('<channel id="%s">%s%s</channel>\n' % (
                 esc(cid), "".join("<display-name>%s</display-name>" % esc(n) for n in names.get(cid, [])),
                 '<icon src="%s"/>' % esc(icons[cid]) if cid in icons else ""))
