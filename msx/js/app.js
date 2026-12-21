@@ -7,21 +7,25 @@
 (function () {
     "use strict";
 
-    var VERSION = "1.4.1";
+    var VERSION = "1.5.0";
     var BASE = window.location.href.replace(/[?#].*$/, "").replace(/[^\/]*$/, "");
     var SELF = window.location.href.replace(/[?#].*$/, ""); // plugin.html (или тестовая копия)
+    // Адрес, с которым MSX загрузил плагин (стартовый — с «?v=…»). Все запросы шлём на него же: другой адрес
+    // MSX считает другим плагином и загружает заново — тот забывает, что открыт телегид, меню ▲ и т.п.
+    var ME = window.location.href.replace(/#.*$/, "");
     /* Оформление как в Android-версии: тёмно-синий фон, карточки #262E42, акцент красный. */
     // ?v= — MSX запоминает картинки (в 0.4.0–0.6.0 они были битыми), с версией в адресе берёт заново.
     var IMGV = "?v=" + VERSION;
     var BG = BASE + "img/bg.png" + IMGV;
     var C = { card: "#262E42", logo: "#1B2233", panel: "rgba(22,29,46,0.92)", bar: "#DDE2EE", barBack: "#4A5470", accent: "#E53935" };
+    var NO_IMG = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"; // прозрачная картинка
     var EPG = BASE.replace(/msx\/$/, "") + "epg/";
     // Хранилище настроек плейлистов (Firebase Realtime Database, без «/» на конце); пусто — выключено.
     var SYNC_URL = "https://iptv-settings-default-rtdb.europe-west1.firebasedatabase.app";
     var CLOCK = "{ico:access-time} {now:time:hh:mm}";
     var DAY = 1440; // минут в сутках
 
-    function req(id) { return "request:interaction:" + id + "@" + SELF; }
+    function req(id) { return "request:interaction:" + id + "@" + ME; }
     function act(action, data) { TVXInteractionPlugin.executeAction(action, data); }
     function info(t) { TVXInteractionPlugin.info(t); }
     function warn(t) { TVXInteractionPlugin.warn(t); }
@@ -85,7 +89,7 @@
     function seekParam(ch, tl) {
         if (!canSeek(ch)) return "";
         var ts = Math.max(tl.ts, oldest(ch));
-        return "&tl=1&ts=" + ts * 60 + "&te=" + tl.te * 60 + (tl.live ? "&live=1" : "") +
+        return "&tl=1&ts=" + ts * 60 + "&te=" + tl.te * 60 + (tl.live ? "&live=1" : "") + (tl.start ? "&tb=" + tl.start : "") +
             "&lu=" + encodeURIComponent(ch.u) + (ch.ct ? "&ct=" + encodeURIComponent(ch.ct) : "") + (ch.cs ? "&cs=" + encodeURIComponent(ch.cs) : "");
     }
     /** ⏪ ⏩ — шаг 1 минута (у MSX по умолчанию ~10 секунд). Нажатия подряд складываются, поток перезапускается один раз. */
@@ -783,8 +787,10 @@
     /** Самый ранний момент в архиве: провайдер хранит календарные дни (сегодня + N−1 дней). */
     function oldest(ch) { return ch.a > 0 ? Math.max(midnight(-(ch.a - 1)), nowMin() - ch.a * DAY) + 1 : nowMin(); }
     function hasRecord(ch, p) { var n = nowMin(); return ch.a > 0 && p[0] < n - 1 && p[0] >= oldest(ch) - 1; }
-    function archiveUrl(ch, startMin, durMin) {
-        var start = startMin * 60, now = Math.floor(new Date().getTime() / 1000), d = Math.max(60, durMin * 60), u = ch.u;
+    function archiveUrl(ch, startMin, durMin) { return archiveUrlS(ch, startMin * 60, durMin * 60); }
+    /** То же в секундах: запись с любого места (продолжить после программы передач). */
+    function archiveUrlS(ch, start, dur) {
+        var now = Math.floor(new Date().getTime() / 1000), d = Math.max(60, dur), u = ch.u;
         if (ch.cs) {
             var f = fill(ch.cs, start, now, d);
             return ch.ct === "append" || (f.indexOf("http") !== 0 && f.charAt(0) !== "/") ? u + f : f;
@@ -835,10 +841,12 @@
             "iptv:ch": String(i),
             "iptv:live": "1",
             "control:type": "extended",
+            "control:load": "silent", // панель плеера не всплывает при запуске и переключении — только по OK
+            "control:transparent": "true", // меню ▲ поверх канала — без затемнения, чтобы окошко видео было видно
             // «Назад» из плеера — остановить видео. На месте «скорости» (рядом с ⏏) — «Скрыть канал»; список каналов — стрелкой ▲. ⏏ в MSX не настраивается.
             "trigger:background": "interaction:commit:message:bgexit", "trigger:active": "interaction:commit:message:tact",
             // Видеоплагину: что сейчас на экране — только видео (fg) или панель плеера MSX (pl). Нужно для кнопок пульта.
-            "trigger:foreground": "player:commit:message:fg", "trigger:player": "player:commit:message:pl",
+            "trigger:foreground": "player:commit:message:fg", "trigger:player": "player:commit:message:pl", "trigger:inactive": "player:commit:message:bg",
             "button:speed:display": "true", "button:speed:icon": "visibility-off", "button:speed:action": "interaction:commit:message:hide." + i,
             "info:headline": esc(ch.n),
             "info:text": nowNextText(ch),
@@ -906,11 +914,9 @@
     }
     function playFromList(i) {
         var items = [], k, src, it, start = null;
-        // Меню поверх плеера (▲): сначала закрыть его — иначе страницы копились бы под плеером.
-        var fromOver = overOpen;
         overOpen = false;
-        // Этот канал уже играет фоном — просто вернуть его на весь экран.
-        if (i === playingCh && !fromOver) return act("player:show");
+        // Этот канал уже играет (в окошке под меню ▲) — просто вернуть его на весь экран.
+        if (i === playingCh) return act("player:show");
         guideFrom = null;
         for (k = 0; k < shownList.length; k++) {
             src = shownList[k];
@@ -921,6 +927,35 @@
         }
         if (!start) return;
         if (!/^(video|audio):/.test(start.action)) return act(start.action, start.data); // VLC и т.п.
+        sendPlaylist(items);
+    }
+    /** Плейлист в плеер; запоминаем его — «Назад» из телегида (▼) снова включит канал среди тех же соседей. */
+    var lastItems = null;
+    function sendPlaylist(items) {
+        guideWin = -1;
+        lastItems = items;
+        act("playlist:data", { items: items });
+    }
+    function itemCh(it) {
+        var m = /play\.(\d+)@/.exec(it.action || "");
+        return m ? parseInt(m[1], 10) : it.properties ? parseInt(it.properties["iptv:ch"], 10) : -1;
+    }
+    /** Снова эфир канала i (после телегида с окошком). */
+    function replayLive(i) {
+        var ch = PL && PL.channels[i], items = [], k, it, cur = null, src;
+        if (!ch) return;
+        function full(t) {
+            return setPlay({ title: t.title, playerLabel: t.playerLabel, image: t.image, icon: t.icon, properties: liveProps(ch, i), focus: true }, ch.u, ch, liveLine(ch));
+        }
+        for (k = 0; lastItems && k < lastItems.length; k++) {
+            src = lastItems[k];
+            if (itemCh(src) === i && !cur) { cur = full(src); items.push(cur); continue; }
+            it = {}; for (var key in src) if (src.hasOwnProperty(key) && key !== "focus") it[key] = src[key];
+            items.push(it);
+        }
+        if (!cur) items = [cur = full({ title: esc(ch.n), playerLabel: esc(ch.n) })];
+        if (!/^(video|audio):/.test(cur.action)) return act(cur.action, cur.data);
+        lastItems = items;
         act("playlist:data", { items: items });
     }
     /** Пункт для плеера из карточки списка: кнопки плеера и ссылка — по свежей программе. */
@@ -981,7 +1016,7 @@
     function sideItems(i) {
         var d = sideData(i) || { headline: "", text: "", image: null };
         return [
-            { id: "sidelogo", type: "space", layout: "7,0,5,2", offset: "0.2,0,-0.2,0", color: C.logo, image: d.image || BG, imageFiller: "fit" },
+            { id: "sidelogo", type: "space", layout: "7,0,5,2", offset: "0.2,0,-0.2,0", color: overOpen ? "transparent" : C.logo, image: overOpen ? NO_IMG : d.image || BG, imageFiller: "fit" },
             { id: "side", type: "space", layout: "7,2,5,4", offset: "0.2,0,-0.2,0", color: C.panel, headline: d.headline, text: d.text }
         ];
     }
@@ -989,8 +1024,15 @@
         var d = sideData(i);
         if (!d) return;
         // Элементы подложки MSX адресует с приставкой «underlay:».
-        act("update:content:underlay:sidelogo", { image: d.image || BG });
+        sideWindow(overOpen);
         act("update:content:underlay:side", { headline: d.headline, text: d.text });
+    }
+    /** Место логотипа справа: в меню ▲ — прозрачное окно, сквозь него видно играющий канал (video.html). */
+    var sideHole = false;
+    function sideWindow(on) {
+        sideHole = on;
+        var d = on ? null : sideData(lastSel);
+        act("update:content:underlay:sidelogo", on ? { color: "transparent", image: NO_IMG } : { color: C.logo, image: d && d.image || BG });
     }
     function sideData(i) {
         var ch = PL && PL.channels[i], nn, t = nowMin(), s = [], logo, el;
@@ -1025,7 +1067,7 @@
         var list = playlists(), cur = playlistById(currentId()), m = [], i, cnt = {}, vis, hg, f;
         if (!cur) {
             return {
-                logo: BASE + "img/logo.png" + IMGV, logoSize: "large", headline: APP_NAME, extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
+                transparent: 2, logo: BASE + "img/logo.png" + IMGV, logoSize: "large", headline: APP_NAME, extension: CLOCK, flag: "iptv", background: BG, style: "flat-separator", menu: [
                     { icon: "add", label: "Добавить плейлист", data: req("kbd.add") },
                     { icon: "vpn-key", label: "Или ввести код", data: req("kbd.code") },
                     { icon: "help-outline", label: "О программе", data: req("about") }
@@ -1051,7 +1093,7 @@
         m.push({ icon: "settings", label: "Настройки", data: req("settings") });
         if (!PL) m.unshift({ icon: "error", label: "Плейлист не загружен", data: errorContent(loadError || "нет связи") });
         for (i = 0; i < m.length; i++) if (typeof m[i].data === "string") m[i].id = menuItemId(m[i].data);
-        return { logo: BASE + "img/logo.png" + IMGV, logoSize: "large", headline: EFIR_APP ? APP_NAME : esc(cur.name), extension: CLOCK, flag: EFIR_APP ? "efirtv" : "iptv", background: BG, style: "flat-separator", menu: m };
+        return { transparent: 2, logo: BASE + "img/logo.png" + IMGV, logoSize: "large", headline: EFIR_APP ? APP_NAME : esc(cur.name), extension: CLOCK, flag: EFIR_APP ? "efirtv" : "iptv", background: BG, style: "flat-separator", menu: m };
     }
 
     /**
@@ -1072,6 +1114,8 @@
     /* ------------------ Телегид избранного (msx/guide.html) ---------------- */
     var guideFrom = null;   // канал запущен из телегида: { i: канал, at: начало записи или 0 } — ▲ вернёт туда
     var guideOn = false, guideOffAt = 0;
+    var guideWin = -1;      // телегид открыт ▼ из эфира этого канала: он идёт окошком, «Назад» — снова на весь экран
+    var guideArc = null;    // …или ▼ из записи: { i, ts, te, pos: секунда записи, t0: когда открыли } — «Назад» продолжит её
     /** Страница пункта меню: переход на неё (► или OK) сразу открывает телегид. */
     function guidePage() {
         if (!PL) return errorContent(loadError || "Плейлист не загружен");
@@ -1088,13 +1132,15 @@
             }, {
                 type: "space", layout: "0,1,7,4",
                 text: "{col:msx-white}◄ ►{col} — передачи{br}{col:msx-white}▲ ▼{col} — каналы избранного{br}{col:msx-white}OK{col} — смотреть эфир или запись из архива{br}" +
-                    "{col:msx-white}▲{col} с первой строки — папка и день{br}{col:msx-white}Назад{col} — закрыть{br}{br}▲ при просмотре канала из программы возвращает в неё."
+                    "{col:msx-white}▲{col} с первой строки — папка и день{br}{col:msx-white}Назад{col} — закрыть{br}{br}При просмотре: {col:msx-white}▼{col} — программа, {col:msx-white}▲{col} — список каналов, «Назад» — снова к просмотру."
             }] }]
         };
     }
-    function openGuide() {
+    function openGuide(win) {
         guideOn = true;
-        act("video:plugin:" + BASE + "guide.html?app=" + encodeURIComponent(SELF), {
+        guideWin = win >= 0 ? win : -1;
+        if (guideWin < 0) guideArc = null;
+        act("video:plugin:" + BASE + "guide.html?app=" + encodeURIComponent(ME), {
             label: "Программа передач",
             properties: {
                 "control:timeout": "1", "progress:display": "false",
@@ -1112,8 +1158,37 @@
         }
         groups = [{ g: null, n: "Все каналы", c: ids.length }];
         if (favUseFolders(ff)) for (k = 0; k < ff.length; k++) groups.push({ g: ff[k].g, n: PL.groups[ff[k].g], c: ff[k].ids.length });
-        k = last ? indexByUrl(last) : -1;
-        return { epg: EPG, rows: rows, groups: groups, sel: k, at: guideFrom && guideFrom.i === k ? guideFrom.at : 0 };
+        k = guideWin >= 0 ? guideWin : last ? indexByUrl(last) : -1;
+        if (guideArc) return { epg: EPG, rows: rows, groups: groups, sel: k, at: guideArc.ts, win: arcWinUrl() };
+        return { epg: EPG, rows: rows, groups: groups, sel: k, at: guideWin < 0 && guideFrom && guideFrom.i === k ? guideFrom.at : 0, win: winUrl(guideWin) };
+    }
+    /** Запись в окошке телегида — с того места, где её остановили. */
+    function arcWinUrl() {
+        var ch = PL && PL.channels[guideArc.i];
+        if (!ch || webBlocked(ch.u)) return null;
+        return archiveUrlS(ch, guideArc.pos, guideArc.te * 60 - guideArc.pos);
+    }
+    /** «Назад» из телегида, открытого ▼ в записи: продолжить запись (окошко всё это время её показывало). */
+    function resumeArc() {
+        var g = guideArc, ch = PL && PL.channels[g.i], pos, it;
+        guideArc = null;
+        if (!ch) return act("player:eject");
+        pos = Math.min(g.pos + Math.round((new Date().getTime() - g.t0) / 1000), g.te * 60 - 30);
+        Epg.loadFull(ch, function (list) {
+            var k = list ? progAt(list, g.ts) : -1, p = k >= 0 ? list[k] : [g.ts, g.te - g.ts, ch.n, ""];
+            it = setPlay({ title: esc(ch.n), playerLabel: esc(ch.n) + " — " + esc(p[2]), properties: archiveProps(ch, g.i, p), focus: true },
+                archiveUrlS(ch, pos, g.te * 60 - pos), ch, { ts: g.ts, te: g.te, start: pos });
+            if (!/^(video|audio):/.test(it.action)) return act(it.action, it.data);
+            sendPlaylist([it]);
+        });
+    }
+    /** Ссылка для окошка в телегиде: эфир канала, который браузер может открыть сам. */
+    function winUrl(i) {
+        var ch = PL && i >= 0 && PL.channels[i], all, k;
+        if (!ch) return null;
+        all = [ch.u].concat(ch.x || []);
+        for (k = 0; k < all.length; k++) if (!webBlocked(all[k])) return all[k];
+        return null;
     }
     /** OK в телегиде: эфир (at = 0) или запись передачи, начавшейся в at. ◄ ► в эфире — каналы избранного. */
     function playFromGuide(i, at) {
@@ -1133,7 +1208,7 @@
             if (!/^(video|audio):/.test(cur.action)) return act(cur.action, cur.data); // VLC и т.п.
             guideFrom = { i: i, at: p ? p[0] : 0 };
             guideOn = false;
-            act("playlist:data", { items: items });
+            sendPlaylist(items);
         }
         if (!at) return start(null);
         Epg.loadFull(ch, function (list) {
@@ -1234,8 +1309,9 @@
     }
     function archiveProps(ch, i, p) {
         var logo = Epg.logo(ch), r = {
-            "iptv:ch": String(i),
+            "iptv:ch": String(i), "iptv:ts": String(p[0]), "iptv:te": String(p[0] + p[1]),
             "control:type": "extended",
+            "control:load": "silent", // панель плеера не всплывает при запуске и переключении — только по OK
             // «Назад» из плеера — остановить видео. На месте «скорости» (рядом с ⏏) — «Скрыть канал»; список каналов — стрелкой ▲. ⏏ в MSX не настраивается.
             "trigger:background": "interaction:commit:message:bgexit", "trigger:active": "interaction:commit:message:tact",
             // Видеоплагину: что сейчас на экране — только видео (fg) или панель плеера MSX (pl). Нужно для кнопок пульта.
@@ -1802,6 +1878,8 @@
         ch = PL.channels[i];
         Store.set(per("last"), ch.u);
         playingCh = TVXPropertyTools.getNum(infoData, "iptv:live", 0) === 1 ? i : -1;
+        var ts = TVXPropertyTools.getNum(infoData, "iptv:ts", 0), te = TVXPropertyTools.getNum(infoData, "iptv:te", 0);
+        arcNow = playingCh < 0 && ts > 0 && te > ts ? { i: i, ts: ts, te: te } : null;
         if (TVXPropertyTools.getNum(infoData, "iptv:live", 0) === 1) {
             Epg.ensure(function () { act("player:info:text:" + nowNextText(ch)); });
         }
@@ -1811,6 +1889,7 @@
     var lastList = null; // последний открытый список каналов (id запроса)
     var keepUntil = 0; // ▲ — следующий уход плеера в фон не останавливает видео
     var playingCh = -1; // канал, который играет (в том числе фоном после ▲)
+    var arcNow = null;  // играет запись из архива: { i: канал, ts, te: передача в минутах }
     var overOpen = false; // открыто меню поверх плеера (▲); «fg» от видеоплагина — снова только видео
     var favOpen = FAV_ALL; // что открыто в избранном: все каналы (по умолчанию), папка-категория или -1 — список папок
     function Handler() {
@@ -1828,33 +1907,55 @@
             if (m) return command({ a: "hidech", i: parseInt(m[1], 10), p: 1 });
             m = /^guide\.(\d+)\.(\d+)$/.exec(data && typeof data.message === "string" ? data.message : "");
             if (m) return playFromGuide(parseInt(m[1], 10), parseInt(m[2], 10));
-            if (data && data.message === "keep" && guideFrom) { playingCh = -1; return openGuide(); } // ▲ — обратно в телегид
+            // ▼ при любом просмотре — программа передач; то, что смотрели, идёт в ней окошком.
+            m = /^down(?:\.(\d+))?$/.exec(data && typeof data.message === "string" ? data.message : "");
+            if (m) {
+                var w = playingCh;
+                playingCh = -1;
+                if (w < 0 && arcNow) {
+                    guideArc = { i: arcNow.i, ts: arcNow.ts, te: arcNow.te, pos: m[1] ? parseInt(m[1], 10) : arcNow.ts * 60, t0: new Date().getTime() };
+                    w = arcNow.i;
+                    return openGuide(w);
+                }
+                return openGuide(w);
+            }
+            // «Назад» в телегиде с окошком — канал снова на весь экран.
+            if (data && data.message === "gback") {
+                guideOn = false; guideOffAt = new Date().getTime();
+                if (guideWin >= 0) { var g = guideWin; guideWin = -1; return guideArc ? resumeArc() : replayLive(g); }
+                return act("player:eject");
+            }
             if (data && data.message === "keep") {
-                // ▲ (видеоплагин): остановить канал и вернуться в меню — там выделена категория,
-                // откуда канал запущен; ◄ ► и OK — как обычно. Меню поверх играющего плеера
-                // (0.11.0–0.11.5) MSX обрабатывает ненадёжно: после него «Назад» не останавливал
-                // канал, и он играл фоном до главного меню MSX.
-                keepUntil = 0; playingCh = -1; overOpen = false;
-                act("player:eject");
+                // ▲ (видеоплагин): меню поверх канала — канал играет дальше (MSX показывает его окошком),
+                // выделена категория или избранное, откуда он запущен; ◄ ► и OK — как обычно.
+                // Открываем его действием плеера «player:menu:…»: так MSX сам помнит, что меню открыто из плеера,
+                // и «Назад» в нём возвращает канал на весь экран (обычный «back» остановил бы видео).
+                // Одинаково для эфира и записи, откуда бы канал ни включили. Из программы передач — список избранного.
+                var c = playingCh >= 0 ? playingCh : arcNow ? arcNow.i : -1, L = guideFrom ? "list.fav" : lastList;
+                if (c < 0) { act("player:eject"); return; }
+                if (guideFrom) lastList = "list.fav";
+                overOpen = true;
+                keepUntil = new Date().getTime() + 5000;      // уход плеера в фон — не остановка
+                act("player:menu:" + req("menu") + ">" + (L ? menuItemId(L) : "item:default") + ">c" + c);
+                sideWindow(true);
                 // Канал запущен из папки избранного — открыть не её, а «Все каналы» избранного.
                 if (lastList === "list.fav" && favOpen !== FAV_ALL) { favOpen = FAV_ALL; act("reload:content"); }
                 return;
             }
             if (data && data.message === "bgexit") {
+                // На Android «Назад» до страницы телегида не доходит: MSX сам закрывает его как плеер.
+                // Телегид открыт ▼ из эфира — снова включаем тот канал на весь экран.
+                if (guideOn && guideWin >= 0) {
+                    guideOn = false; guideOffAt = new Date().getTime();
+                    var gw = guideWin; guideWin = -1;
+                    return guideArc ? resumeArc() : replayLive(gw);
+                }
                 guideOn = false; guideOffAt = new Date().getTime();
-                if (new Date().getTime() < keepUntil) keepUntil = 0; else { playingCh = -1; overOpen = false; act("player:eject"); }
+                if (new Date().getTime() < keepUntil) keepUntil = 0; else { playingCh = -1; overOpen = false; if (sideHole) sideWindow(false); act("player:eject"); }
                 return;
             }
-            // Возврат в плеер из меню ▲ («Назад»): MSX после такого меню не присылает
-            // «background» при выходе из плеера, и канал играл бы фоном до главного
-            // меню MSX. Поэтому «Назад» из меню ▲ останавливает канал.
-            if (data && (data.message === "fg" || data.message === "tact") && overOpen) {
-                overOpen = false;
-                keepUntil = new Date().getTime() + 3000; playingCh = -1;
-                act("player:eject");
-                act("back");
-                return;
-            }
+            // Снова плеер (меню ▲ закрыли «Назад» или выбрали канал) — логотип справа снова на месте.
+            if (data && (data.message === "fg" || data.message === "tact")) { overOpen = false; if (sideHole) sideWindow(false); if (data.message === "fg") return; }
             if (!d) return;
             if (d.k != null) kbKey(d.k, d.f);
             else if (d.a) command(d);
