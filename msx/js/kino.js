@@ -482,7 +482,7 @@
                 // «Назад» в плеере на Android до страницы не доходит — MSX уводит плеер в фон: закрываем его и обновляем карточку.
                 // Панель MSX не показываем: у плеера своя (kvideo.js), две накладывались друг на друга.
                 properties: {
-                    "control:load": "silent",
+                    "trigger:load": "player:hide", // при запуске MSX открывает панель сам: убираем, не дожидаясь загрузки плеера
                     "trigger:background": "interaction:commit:message:kexit",
                     "trigger:player": "player:commit:message:pl",
                     "trigger:foreground": "player:commit:message:fg"

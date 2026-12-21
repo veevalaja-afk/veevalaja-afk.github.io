@@ -288,6 +288,7 @@ function KinoVideo() {
         TVXVideoPlugin.stopLoading();
         if (!started) {
             started = true;
+            TVXVideoPlugin.executeAction("player:hide"); // сейчас покажем свою панель — панели MSX быть не должно
             TVXVideoPlugin.applyVolume();
             TVXVideoPlugin.startPlayback(true);
             showPanel();
