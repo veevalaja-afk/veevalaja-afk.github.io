@@ -4,6 +4,9 @@
 Дополнительный источник (--extra, iptvx.one) заполняет дыры основного: где у канала нет передач,
 и каналы, которых в основном нет совсем. Недоступен — собираем без него.
 
+Прошлая сборка (--prev, all.xml.gz с нашего же сайта) сохраняет то, что источники уже не отдают:
+прошедшие передачи нужны для архива. Недоступна — собираем без неё.
+
 Результат (в папке --out):
   index.json      — названия каналов → id, логотипы каналов
   now.json        — что идёт сейчас и далее (окно «−2 ч … +12 ч» от времени сборки)
@@ -124,6 +127,14 @@ def tidy(lst):
     return clean
 
 
+def conflict(main, other):
+    """Общих передач достаточно, но начала у большинства не совпадают."""
+    lo, hi = max(main[0][0], other[0][0]), min(main[-1][1], other[-1][1])
+    a = [r[0] for r in main if lo <= r[0] < hi]
+    b = {r[0] + d for r in other for d in range(-3, 4)}
+    return len(a) >= 5 and sum(t in b for t in a) * 2 < len(a)
+
+
 def same_schedule(main, other, now):
     """Это тот же канал в том же часовом поясе? Сверяем начала передач там, где есть обе программы."""
     lo, hi = max(main[0][0], other[0][0]), min(main[-1][1], other[-1][1])
@@ -197,6 +208,47 @@ def add_extra(names, icons, progs, extra, now):
     return added
 
 
+def keep_prev(names, icons, progs, prev):
+    """Закрыть оставшиеся дыры передачами из прошлой сборки: свежее расписание всегда важнее.
+    Возвращает id каналов, которых сегодня нет ни в одном источнике, а программа ещё идёт."""
+    pnames, picons, pprogs, now = prev
+    by = {}
+    for cid, lst in pprogs.items():
+        pprogs[cid] = tidy(lst)
+        for n in pnames.get(cid, []):
+            by.setdefault(norm(n), cid)
+    known, kept, rows, differ = set(), 0, 0, 0
+    for cid in progs:
+        progs[cid] = main = tidy(progs[cid])
+        keys = [k for k in (norm(n) for n in names.get(cid, [])) if k]
+        known.update(keys)
+        old = next((by[k] for k in keys if k in by), None)
+        # Тот же id надёжнее, если и название прежнее: номер могли отдать другому каналу.
+        if cid in pprogs and set(keys) & {norm(n) for n in pnames.get(cid, [])}:
+            old = cid
+        if old is None:
+            continue
+        if conflict(main, pprogs[old]):  # расписание стало другим — старому не верим
+            differ += 1
+            continue
+        progs[cid] = fill(main, pprogs[old])
+        new = len(progs[cid]) - len(main)
+        kept += new > 0
+        rows += new
+    back = set()
+    for cid, lst in pprogs.items():
+        fresh = [n for n in pnames.get(cid, []) if norm(n) and norm(n) not in known]
+        if cid in progs or not fresh or lst[-1][1] <= now:
+            continue
+        known.update(norm(n) for n in fresh)
+        progs[cid], names[cid] = lst, fresh
+        if cid in picons:
+            icons.setdefault(cid, picons[cid])
+        back.add(cid)
+    print("прошлая сборка: сохранено передач %d у %d каналов, расписание сменилось у %d, возвращено каналов %d" % (rows, kept, differ, len(back)))
+    return back
+
+
 def write_xmltv(path, names, icons, progs, now):
     """Та же дополненная программа одним файлом XMLTV — для Android-плеера (и любых других).
     Описания — только на полтора суток вокруг «сейчас»: файл заметно меньше."""
@@ -222,6 +274,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default="http://cdn.epg.one/epg.xml.gz")
     ap.add_argument("--extra", default="", help="второй источник XMLTV — заполнить дыры")
+    ap.add_argument("--prev", default="", help="all.xml.gz прошлой сборки — сохранить прошедшие передачи")
     ap.add_argument("--out", required=True)
     ap.add_argument("--back-days", type=int, default=8)
     ap.add_argument("--ahead-days", type=int, default=3)
@@ -243,6 +296,13 @@ def main():
             extra_ids = add_extra(names, icons, progs, load(a.extra, lo, hi, desc_from, a.desc_len), now)
         except Exception as e:  # второй источник необязателен
             print("дополнительный источник пропущен: %s" % e)
+
+    if a.prev:
+        try:
+            back = keep_prev(names, icons, progs, load(a.prev, lo, hi, desc_from, a.desc_len) + (now,))
+            extra_ids |= {c for c in back if c.startswith("x_")}
+        except Exception as e:  # прошлая сборка необязательна
+            print("прошлая сборка пропущена: %s" % e)
 
     os.makedirs(os.path.join(a.out, "c"), exist_ok=True)
     by_name, by_id, icon_out, now_out = {}, {}, {}, {}
