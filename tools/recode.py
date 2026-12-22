@@ -66,6 +66,10 @@ def problem(code, old):
     return None
 
 
+def input_(ask, prompt):
+    return ask(prompt).strip().lower() in ("да", "д", "yes", "y")
+
+
 def new_link(obj, ask, say):
     """Новая ссылка от провайдера (Enter — оставить прежнюю). Возвращает новый объект или None при ошибке."""
     portal = obj.get("t") == "portal"
@@ -129,8 +133,20 @@ def run(ask, say):
         break
     nid, nkey = A.derive(new)
     dst = [(os.path.join(folder, nid + ".txt"), path, obj) for folder, path, obj in todo]
-    if any(os.path.exists(d) for d, _, _ in dst):
-        say("Этот код уже занят другим плейлистом. Ничего не изменено."); return 1
+    # Под новым кодом уже может лежать другой плейлист (хотят один код на всё): в каждом приложении — только один.
+    drop, move = [], []
+    for d, path, obj in dst:
+        if not os.path.exists(d):
+            move.append((d, path, obj)); continue
+        say("\nПод новым кодом уже есть плейлист «%s», он останется." % A.open_(nkey, read(d))["n"])
+        yes = input_(ask, "Удалить старый «%s», который был под старым кодом? Напишите да или нет: " % obj["n"])
+        if yes:
+            drop.append(path)
+        else:
+            say("Хорошо, «%s» остаётся под старым кодом." % obj["n"])
+    dst = move
+    if not dst and not drop:
+        say("Ничего не изменено."); return 1
 
     done = []
     try:
@@ -145,9 +161,9 @@ def run(ask, say):
             if os.path.exists(d):
                 os.remove(d)
         say("Ошибка: %s. Старый код остался." % e); return 1
-    for _, path, _ in dst:
+    for path in [p for _, p, _ in dst] + drop:
         os.remove(path)
-    say("\nГотово! Код сменён, файлов: %d. Напишите Claude «готово», чтобы опубликовать." % len(dst))
+    say("\nГотово! Под новым кодом: %d, удалено старых: %d. Напишите Claude «готово», чтобы опубликовать." % (len(dst), len(drop)))
     return 0
 
 
