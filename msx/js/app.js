@@ -1048,7 +1048,7 @@
     var sideHole = false;
     function sideWindow(on) {
         sideHole = on;
-        var d = on ? null : sideData(lastSel);
+        var d = on ? null : CAT_APP ? Sport.sideData(Sport.sel) : sideData(lastSel);
         act("update:content:underlay:sidelogo", on ? { color: "transparent", image: NO_IMG } : { color: C.logo, image: d && d.image || BG });
     }
     function sideData(i) {
@@ -1346,10 +1346,11 @@
             "iptv:ch": String(i), "iptv:ts": String(p[0]), "iptv:te": String(p[0] + p[1]),
             "control:type": "extended",
             "control:load": "silent", // панель плеера не всплывает при запуске и переключении — только по OK
+            "control:transparent": "true", // меню ▲ — без затемнения, как в эфире
             // «Назад» из плеера — остановить видео. На месте «скорости» (рядом с ⏏) — «Скрыть канал»; список каналов — стрелкой ▲. ⏏ в MSX не настраивается.
             "trigger:background": "interaction:commit:message:bgexit", "trigger:active": "interaction:commit:message:tact",
             // Видеоплагину: что сейчас на экране — только видео (fg) или панель плеера MSX (pl). Нужно для кнопок пульта.
-            "trigger:foreground": "player:commit:message:fg", "trigger:player": "player:commit:message:pl",
+            "trigger:foreground": "player:commit:message:fg", "trigger:player": "player:commit:message:pl", "trigger:inactive": "player:commit:message:bg",
             "button:speed:display": "true", "button:speed:icon": "visibility-off", "button:speed:action": "interaction:commit:message:hide." + i,
             "info:headline": esc(ch.n) + " — " + dayLabel(dayOf(p[0])).toLowerCase() + " " + hm(p[0]) + "–" + hm(p[0] + p[1]),
             "info:text": "{col:msx-white}" + esc(p[2]) + "{col}" + (p[3] ? "{br}" + esc(p[3]) : ""),
@@ -1904,8 +1905,11 @@
                     if (changed) replaceMenu();
                 });
                 break;
+            case "spsel":
+                Sport.select(d);
+                break;
             case "spok":
-                Sport.play(d.n);
+                Sport.play(d);
                 break;
             case "reprobe":
                 Probe.reset();
@@ -1938,7 +1942,8 @@
         ensure: function (cb) {
             var self = this, files = FILMS_APP ? ["films.json", "series.json"] : ["sport.json"], n = 0, got = null,
                 bucket = Math.floor(new Date().getTime() / 600000);
-            if (this.data && new Date().getTime() - this.at < 30 * 60000) return cb();
+            // Меню поверх видео (▲) не ждёт свежий список: откроется с тем, что есть.
+            if (this.data && (overOpen || new Date().getTime() - this.at < 30 * 60000)) return cb();
             this.waiters.push(cb);
             if (this.loading) return;
             this.loading = true;
@@ -2045,6 +2050,8 @@
                 all = this.events();
                 for (i = 0; i < all.length; i++) if (all[i].s + all[i].d > t && all[i].s < t + DAY) cnt[all[i].k] = (cnt[all[i].k] || 0) + 1;
                 if (FILMS_APP) m.push({ icon: "search", label: "Поиск фильма", data: req("kbd.search") });
+                // ▲ при просмотре того, что нашли поиском, — вернуть к найденному.
+                if (overOpen && lastList === "sp.find") m.push({ icon: "manage-search", label: "Найдено: " + oneLine(esc(lastQuery), 20), data: req("sp.find") });
                 m.push({ icon: FILMS_APP ? "movie" : "sports", label: "Сейчас и скоро", extensionLabel: String(this.pick("now").length), data: req("sp.now") });
                 for (k = 0; k < d.k.length; k++) if (cnt[k] && k !== ser) m.push({ icon: this.icon(k), label: esc(d.k[k]), extensionLabel: String(cnt[k]), data: req("sp.k" + k) });
                 m.push({ type: "separator" });
@@ -2071,7 +2078,7 @@
                 "другие фильмы": "movie" }[n] || (FILMS_APP ? "movie" : "emoji-events");
         },
         list: function (key) {
-            var d = this.data, ev, items = [], i, t = nowMin(), what = FILMS_APP ? "фильмы" : "матчи",
+            var d = this.data, ev, items = [], i, r, cur, t = nowMin(), what = FILMS_APP ? "фильмы" : "матчи",
                 hd = { now: FILMS_APP ? "Сейчас и в ближайшие 3 часа" : "Сейчас и скоро", tm: "Завтра", rec: "Записи — " + what + ", которые уже прошли" }[key];
             if (!PL) return errorContent(loadError || "Плейлист не загружен");
             if (!d) return errorContent((FILMS_APP ? "Список фильмов" : "Список матчей") + " недоступен — попробуйте позже");
@@ -2079,16 +2086,67 @@
             if (!hd && /^k\d+$/.test(key)) hd = esc(d.k[parseInt(key.substring(1), 10)] || APP_NAME);
             ev = this.pick(key);
             this.shown = ev;
-            for (i = 0; i < ev.length; i++) items.push(this.item(ev[i], i, t, key));
+            cur = overOpen ? this.playing(ev) : -1; // меню ▲: выделить то, что идёт в окошке
+            for (i = 0; i < ev.length; i++) { items.push(this.item(ev[i], i, t, key)); if (i === cur) items[i].focus = true; }
             if (!items.length) items.push({ type: "button", icon: "info", action: "back",
                 title: key === "find" ? "Ничего не найдено: такого фильма нет ни в эфире, ни в архиве ваших HD-каналов" : key === "rec" ? "Записей нет: у каналов плейлиста нет архива или " + what + " ещё не прошли" :
                     FILMS_APP ? "На HD-каналах вашего плейлиста сейчас ничего нет" + (Probe.busy || Probe.queue.length ? " (каналы ещё проверяются: " + Probe.label() + ")" : "") :
                     "На каналах вашего плейлиста матчей нет" });
-            return {
+            r = {
                 type: "list", headline: hd, extension: CLOCK, cache: false,
-                template: { layout: "0,0,12,1", color: C.card, imageWidth: 1.3, imageFiller: "fit", progressColor: C.accent, progressBackColor: C.barBack, progress: -1 },
+                template: { layout: overOpen ? "0,0,7,1" : "0,0,12,1", color: C.card, imageWidth: 1.3, imageFiller: "fit", progressColor: C.accent, progressBackColor: C.barBack, progress: -1 },
                 items: items
             };
+            // Поверх видео (▲) список уже: справа — окошко с трансляцией и подробности выбранного.
+            if (overOpen) {
+                this.sel = ev[cur >= 0 ? cur : 0] || null;
+                d = this.sideData(this.sel) || { headline: "", text: "" };
+                r.underlay = { items: [
+                    { id: "sidelogo", type: "space", layout: "7,0,5,2", offset: "0.2,0,-0.2,0", color: "transparent", image: NO_IMG, imageFiller: "fit" },
+                    { id: "side", type: "space", layout: "7,2,5,4", offset: "0.2,0,-0.2,0", color: C.panel, headline: d.headline, text: d.text }
+                ] };
+            }
+            return r;
+        },
+        /** Передача из списка, которая сейчас играет (эфир или запись); -1 — её тут нет. */
+        playing: function (ev) {
+            var t = nowMin(), i, e;
+            for (i = 0; i < ev.length; i++) {
+                e = ev[i];
+                if (playingCh >= 0 ? e.s <= t && t < e.s + e.d && e.ch.indexOf(playingCh) >= 0 :
+                    arcNow && e.s === arcNow.ts && e.ch.indexOf(arcNow.i) >= 0) return i;
+            }
+            return -1;
+        },
+        sel: null, // передача, выделенная в списке меню ▲
+        sideData: function (e) {
+            var t = nowMin(), s = [], names = [], j, when;
+            if (!e || !PL) return null;
+            for (j = 0; j < e.ch.length && j < 6; j++) if (PL.channels[e.ch[j]]) names.push(esc(PL.channels[e.ch[j]].n));
+            when = (dayOf(e.s) === 0 ? "" : dayLabel(dayOf(e.s)) + " ") + hm(e.s) + "–" + hm(e.s + e.d);
+            if (e.s <= t && t < e.s + e.d) when = "{ico:msx-red:fiber-manual-record} {col:msx-white}Сейчас " + when + "{col}{br}{col:msx-white-soft}идёт " + dur(t - e.s) + " из " + dur(e.d) + "{col}";
+            else when = (e.s + e.d <= t ? "{ico:history} " : "{ico:schedule} ") + "{col:msx-white}" + when + "{col}";
+            s.push(when);
+            if (this.data && this.data.k[e.k]) s.push("{br}" + esc(this.data.k[e.k]));
+            if (e.tour) s.push("{br}" + esc(e.tour));
+            if (names.length) s.push("{br}{br}{ico:live-tv} " + names.join(", "));
+            return { headline: esc(e.match), text: s.join(""), image: PL.channels[e.ch[0]] ? Epg.logo(PL.channels[e.ch[0]]) : null };
+        },
+        select: function (d) {
+            var e = this.byData(d), r = this.sideData(e);
+            if (!r) return;
+            this.sel = e;
+            sideWindow(overOpen);
+            act("update:content:underlay:side", { headline: r.headline, text: r.text });
+        },
+        /** Передача по данным карточки. Номер верен для последнего списка, а под меню ▲ остался прежний — сверяем. */
+        byData: function (d) {
+            var e = this.shown[d.n], all, i;
+            function same(x) { return x && x.s === d.s && x.match === d.m && x.ch[0] === d.c; }
+            if (same(e)) return e;
+            all = PL ? this.events() : [];
+            for (i = 0; i < all.length; i++) if (same(all[i])) return all[i];
+            return null;
         },
         item: function (e, n, t, key) {
             var live = e.s <= t && t < e.s + e.d, ch = PL.channels[e.ch[0]], names = [], j, head, logo = Epg.logo(ch), foot;
@@ -2106,19 +2164,23 @@
             }
             var it = {
                 // По одной строке: перенос выталкивает текст за верх карточки (MSX прижимает его к низу).
-                title: head + "  " + oneLine(esc(e.match), 64),
-                titleFooter: "{col:msx-white-soft}" + oneLine(foot, 100) + "{col}",
+                id: "s" + n,
+                title: head + "  " + oneLine(esc(e.match), overOpen ? 31 - head.replace(/\{[^}]*\}/g, "").length : 64),
+                titleFooter: "{col:msx-white-soft}" + oneLine(foot, overOpen ? FOOTER_MAX : 100) + "{col}",
                 image: logo || null,
-                action: "interaction:commit", data: { a: "spok", n: n }
+                action: "interaction:commit", data: { a: "spok", n: n, s: e.s, m: e.match, c: e.ch[0] }
             };
+            if (overOpen) it.selection = { action: "interaction:commit", data: { a: "spsel", n: n, s: e.s, m: e.match, c: e.ch[0] } };
             if (!logo) it.icon = "live-tv";
             if (live) it.progress = Math.max(0, Math.min(1, (t - e.s) / e.d));
             return it;
         },
         /** OK: идёт или вот-вот начнётся — эфир (◄ ► — другие каналы с этой передачей); прошла — запись; позже — когда и где. */
-        play: function (n) {
-            var e = this.shown[n], t = nowMin(), items = [], j, i, ch, it, p, label;
+        play: function (d) {
+            var e = this.byData(d), t = nowMin(), items = [], j, i, ch, it, p, label;
             if (!e || !PL) return;
+            // Это и играет в окошке под меню ▲ — просто вернуть на весь экран.
+            if (overOpen && this.playing([e]) === 0) { overOpen = false; return act("player:show"); }
             label = esc(e.match);
             if (e.s + e.d <= t) {
                 i = this.recCh(e);
@@ -2128,6 +2190,7 @@
                     archiveUrl(ch, e.s, e.d), ch, { ts: e.s, te: e.s + e.d });
                 it.focus = true;
                 if (!/^(video|audio):/.test(it.action)) return act(it.action, it.data);
+                overOpen = false;
                 return sendPlaylist([it]);
             }
             if (e.s - t > 15) {
@@ -2140,6 +2203,7 @@
                 items.push(it);
             }
             if (!/^(video|audio):/.test(items[0].action)) return act(items[0].action, items[0].data); // VLC и т.п.
+            overOpen = false;
             sendPlaylist(items);
         },
         /** В плеере нет избранного и «скрыть канал». */
@@ -2156,14 +2220,14 @@
                 "Жанры берутся из программы передач; у фильмов без жанра — «Другие фильмы».{br}",
                 "{ico:search} «Поиск фильма» — по названию среди всего, что идёт, будет и есть в архиве (за неделю).{br}",
                 "{ico:msx-red:fiber-manual-record} идёт сейчас, {ico:history} уже прошёл (запись, если у канала есть архив). OK — смотреть; до начала больше 15 минут — покажем, когда и где.{br}",
-                "В плеере: ▲ — к списку, ▼ — программа канала, OK — панель, «Назад» — выйти.{br}{br}",
+                "В плеере: ▲ — список поверх видео (оно идёт в окошке, «Назад» — снова на весь экран), ▼ — программа канала, OK — панель, «Назад» — выйти.{br}{br}",
                 "{ico:vpn-key} Плейлист — по коду (как в IPTV Player) или ссылкой: «Плейлисты».{br}",
                 "Источник: программа передач epg.one, обновляется каждые 3 часа."
             ] : [
                 "{ico:sports} Матчи и соревнования из программы передач — только те, что идут на каналах вашего плейлиста.{br}",
                 "{ico:msx-red:fiber-manual-record} идёт сейчас, {ico:history} уже прошёл (запись, если у канала есть архив). «Повтор» — этот матч уже показывали раньше.{br}",
                 "{ico:live-tv} OK на матче — смотреть. Если матч на нескольких каналах — ◄ ► в плеере переключают их. До начала больше 15 минут — покажем, когда и где.{br}",
-                "В плеере: ▲ — к списку матчей, ▼ — программа канала, OK — панель, «Назад» — выйти.{br}{br}",
+                "В плеере: ▲ — список поверх видео (оно идёт в окошке, «Назад» — снова на весь экран), ▼ — программа канала, OK — панель, «Назад» — выйти.{br}{br}",
                 "{ico:vpn-key} Плейлист — по коду (как в IPTV Player) или ссылкой: «Плейлисты».{br}",
                 "Прямой ли это эфир, программа передач обычно не пишет — время и каналы точные, а «прямой эфир» отмечен, только где он указан.{br}",
                 "Источник: программа передач epg.one и iptvx.one, обновляется каждые 3 часа."
@@ -2538,7 +2602,6 @@
                 if (guideWin >= 0) { var g = guideWin; guideWin = -1; return guideArc ? resumeArc() : replayLive(g); }
                 return act("player:eject");
             }
-            if (data && data.message === "keep" && CAT_APP) { playingCh = -1; return act("player:eject"); } // ▲ — к списку матчей
             if (data && data.message === "keep") {
                 // ▲ (видеоплагин): меню поверх канала — канал играет дальше (MSX показывает его окошком),
                 // выделена категория или избранное, откуда он запущен; ◄ ► и OK — как обычно.
@@ -2548,9 +2611,12 @@
                 var c = playingCh >= 0 ? playingCh : arcNow ? arcNow.i : -1, L = guideFrom ? "list.fav" : lastList;
                 if (c < 0) { act("player:eject"); return; }
                 if (guideFrom) lastList = "list.fav";
+                if (CAT_APP) L = lastList || "sp.now";
                 overOpen = true;
                 keepUntil = new Date().getTime() + 5000;      // уход плеера в фон — не остановка
-                act("player:menu:" + req("menu") + ">" + (L ? menuItemId(L) : "item:default") + ">c" + c);
+                // После поиска в меню есть «Найдено» — адрес новый, чтобы MSX не взял прежнее меню из кэша.
+                if (CAT_APP) c = PL ? Sport.playing(Sport.pick(L.substring(3))) : -1;
+                act("player:menu:" + req(L === "sp.find" ? "menu." + new Date().getTime() : "menu") + ">" + (L ? menuItemId(L) : "item:default") + (CAT_APP ? (c >= 0 ? ">s" + c : "") : ">c" + c));
                 sideWindow(true);
                 // Канал запущен из папки избранного — открыть не её, а «Все каналы» избранного.
                 if (lastList === "list.fav" && favOpen !== FAV_ALL) { favOpen = FAV_ALL; act("reload:content"); }
@@ -2568,7 +2634,7 @@
                     return guideArc ? resumeArc() : replayLive(gw);
                 }
                 guideOn = false; guideOffAt = new Date().getTime();
-                if (new Date().getTime() < keepUntil) keepUntil = 0; else { playingCh = -1; overOpen = false; if (sideHole) sideWindow(false); act("player:eject"); }
+                if (new Date().getTime() < keepUntil) keepUntil = 0; else { playingCh = -1; if (CAT_APP) arcNow = null; overOpen = false; if (sideHole) sideWindow(false); act("player:eject"); }
                 return;
             }
             // Снова плеер (меню ▲ закрыли «Назад» или выбрали канал) — логотип справа снова на месте.
@@ -2579,7 +2645,7 @@
         };
         this.handleRequest = function (dataId, data, reply) {
             var parts = String(dataId).split("."), kind = parts[0];
-            if (kind === "list") lastList = dataId;
+            if (kind === "list" || kind === "sp") lastList = dataId;
             if (kind === "list" || kind === "pls" || kind === "settings" || kind === "guidepage" || kind === "kbd") menuAt = dataId;
             // Ушли в меню на другой пункт — вернутся в избранное, и снова откроются «Все каналы».
             if (dataId !== "list.fav" && /^(list|kbd|pls|settings|about|guidepage)$/.test(kind)) favOpen = FAV_ALL;
