@@ -6,12 +6,15 @@
  * Качество по умолчанию — максимальное. Выбор качества и озвучки — общий для всех фильмов (localStorage).
  * Позиция просмотра пишется в localStorage («kino.pos.<fid>») — её читает меню (kino.js).
  * Параметры: ?url=<master.m3u8>&t=<название>&fid=<id>&s=<id сериала>&pos=<с>&nx=1 (есть следующая серия)
+ *            &touch=1 — телефон: касания поверх видео получает только MSX, поэтому работает его панель (кнопки — kino.js),
+ *              своей панели и перехвата кнопок нет; качество и звук — панелью MSX; &rp=1 — начать с запомненного места
  *            &clk=tl|tr|bl|br — часы в углу экрана (нет параметра — выключены)
  */
 function KinoVideo() {
     var P = TVXServices.urlParams;
     var player = null, hls = null, started = false, ended = false, netRetries = 0, mediaRecovered = false;
     var fid = P.get("fid") || "", series = P.get("s") || "", startPos = parseFloat(P.get("pos")) || 0, hasNext = P.get("nx") === "1";
+    var touch = P.get("touch") === "1";
     var saveTimer = null, panelTimer = null, tickTimer = null, seekHintTimer = null, toastTimer = null, seekTimer = null;
     var seekTarget = -1, lastSeekKey = 0, seekRepeat = 0;
     var menu = null; // { title, items:[{label, on, run}], sel }
@@ -56,6 +59,7 @@ function KinoVideo() {
         return s >= 3600 ? Math.floor(s / 3600) + ":" + two(Math.floor(s / 60) % 60) + ":" + two(s % 60) : Math.floor(s / 60) + ":" + two(s % 60);
     }
     function showPanel() {
+        if (touch) return;
         show("panel", true);
         updateProgress();
         if (panelTimer) clearTimeout(panelTimer);
@@ -92,6 +96,7 @@ function KinoVideo() {
         if (lv && lv.height) parts.push(lv.height + "p");
         if (a.length > 1 && hls.audioTrack >= 0 && a[hls.audioTrack]) parts.push(a[hls.audioTrack].label);
         $("info").innerHTML = parts.join(" &nbsp;·&nbsp; ");
+        if (touch && parts.length) TVXVideoPlugin.executeAction("player:label:extension:" + parts.join(" · "));
     }
 
     /* -------------------------- Качество и звук --------------------------- */
@@ -169,6 +174,37 @@ function KinoVideo() {
             { label: "Звук: " + audioLabel(), run: audioMenu }
         ], 0);
     }
+    /** Телефон: качество и звук одним списком MSX — его можно нажимать пальцем. Выбор возвращается сообщением «q.N» / «a.N». */
+    function touchMenu() {
+        var v = qualities(), a = audioTracks(), q = qPref(), items = [], k;
+        function add(label, on, msg) {
+            items.push({ icon: on ? "radio-button-checked" : "radio-button-unchecked", label: label, focus: !!on && msg.charAt(0) === "q", action: "[back|player:commit:message:" + msg + "]" });
+        }
+        if (!v.length) return toast("Видео ещё загружается");
+        add("Максимальное (" + v[0].h + "p)", q === 0, "q.0");
+        for (k = 0; k < v.length; k++) add(v[k].h + "p", q === v[k].h, "q." + v[k].h);
+        add("Авто — по скорости интернета", q === -1, "q.-1");
+        if (a.length > 1) {
+            items.push({ type: "space", label: "{col:msx-white-soft}Звук{col}" });
+            for (k = 0; k < a.length; k++) add(a[k].label.replace(/[{}|]/g, ""), hls.audioTrack === k, "a." + k);
+        }
+        TVXVideoPlugin.executeAction("panel:data", {
+            headline: a.length > 1 ? "Качество и звук" : "Качество", cache: false,
+            template: { type: "control", layout: "0,0,8,1" }, items: items
+        });
+    }
+    function setQuality(val) {
+        sset("q", val);
+        hls.currentLevel = levelFor(val); // -1 = авто
+        setTimeout(updateInfo, 1500);
+    }
+    function setAudio(i) {
+        var a = audioTracks();
+        if (!a[i]) return;
+        hls.audioTrack = i;
+        if (a[i].lang) sset("alang", a[i].lang); // следующие серии — с той же озвучкой
+        setTimeout(updateInfo, 500);
+    }
     function qualityMenu() {
         var v = qualities(), q = qPref(), items = [], vals = [], k, sel = 0;
         if (!v.length) { closeMenu(); return toast("Видео ещё загружается"); }
@@ -178,12 +214,10 @@ function KinoVideo() {
         for (k = 0; k < vals.length; k++) { items[k].on = vals[k] === q; if (vals[k] === q) sel = k; }
         for (k = 0; k < items.length; k++) (function (val, label) {
             items[k].run = function () {
-                sset("q", val);
-                hls.currentLevel = levelFor(val); // -1 = авто
+                setQuality(val);
                 closeMenu();
                 toast("Качество: " + label);
                 showPanel();
-                setTimeout(updateInfo, 1500);
             };
         })(vals[k], items[k].label);
         openMenu("Качество", items, sel);
@@ -193,12 +227,10 @@ function KinoVideo() {
         if (a.length < 2) { closeMenu(); return toast(a.length ? "У этого видео одна звуковая дорожка" : "У этого видео одна звуковая дорожка"); }
         for (k = 0; k < a.length; k++) (function (i) {
             items.push({ label: a[i].label, on: hls.audioTrack === i, run: function () {
-                hls.audioTrack = i;
-                if (a[i].lang) sset("alang", a[i].lang); // следующие серии — с той же озвучкой
+                setAudio(i);
                 closeMenu();
                 toast("Звук: " + a[i].label);
                 showPanel();
-                setTimeout(updateInfo, 500);
             } });
         })(k);
         openMenu("Звуковая дорожка", items, hls.audioTrack);
@@ -280,6 +312,7 @@ function KinoVideo() {
     function onPaused() {
         // О паузе MSX не сообщаем: на смену состояния он показывает свою панель поверх нашей.
         TVXVideoPlugin.stopLoading();
+        if (touch && !ended) TVXVideoPlugin.setState(TVXVideoState.PAUSED); // на телефоне панель MSX и нужна: значок ▶
         updatePause();
         save(false);
     }
@@ -349,10 +382,13 @@ function KinoVideo() {
         var url = P.get("url") || "";
         $("title").innerHTML = String(P.get("t") || "").replace(/[<>&]/g, "");
         if (!url) return TVXVideoPlugin.warn("Нет адреса видео");
-        document.addEventListener("keydown", onKey, true);
-        // Фокус ушёл к MSX (например, показалась его панель) — забираем обратно: всё управление здесь.
-        window.addEventListener("blur", function () { setTimeout(grab, 200); });
-        grab();
+        if (P.get("rp") === "1") { var sp = sget("pos." + fid, null); startPos = sp && sp.p > 0 ? sp.p : 0; }
+        if (!touch) {
+            document.addEventListener("keydown", onKey, true);
+            // Фокус ушёл к MSX (например, показалась его панель) — забираем обратно: всё управление здесь.
+            window.addEventListener("blur", function () { setTimeout(grab, 200); });
+            grab();
+        }
         TVXVideoPlugin.executeAction("player:hide"); // панель MSX, открытая при запуске
         TVXVideoPlugin.startLoading();
         if (window.Hls && Hls.isSupported()) startHls(url);
@@ -384,6 +420,13 @@ function KinoVideo() {
     this.setSpeed = function () { };
     /** «pl» — MSX открыл свою панель: сразу убираем, у «Кинозала» панель своя. «fg» — снова только видео. Кнопки всегда наши. */
     this.handleData = function (data) {
+        var m;
+        if (touch) {
+            if (data && data.message === "set") return touchMenu();
+            m = /^([qa])\.(-?\d+)$/.exec(data && data.message || "");
+            if (m && hls) { if (m[1] === "q") setQuality(parseInt(m[2], 10)); else setAudio(parseInt(m[2], 10)); }
+            return;
+        }
         if (data && data.message === "pl") TVXVideoPlugin.executeAction("player:hide");
         grab();
     };

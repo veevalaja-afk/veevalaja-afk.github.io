@@ -241,6 +241,28 @@
     }
 
     /* ------------------------------ Постеры ------------------------------- */
+    /**
+     * Управление «телефон» (как в IPTV Player): касания поверх видео достаются только MSX, поэтому на телефоне
+     * показываем его панель с кнопками, а свою (kvideo.js) — нет. Не выбрано в настройках — определяем сами.
+     */
+    function touchMode() {
+        var v = Store.get("touch", null), scr = window.screen || {};
+        if (v === true || v === false) return v;
+        return /Mobile/i.test(navigator.userAgent) && navigator.maxTouchPoints > 0 && Math.min(scr.width, scr.height) <= 500;
+    }
+    function touchName() { return touchMode() ? "телефон (касания)" : "пульт"; }
+    /** Кнопки панели MSX на телефоне: качество и звук, перемотка на минуту, для сериала — соседние серии. */
+    function touchButtons(p, series) {
+        p["control:timeout"] = "6";
+        p["button:content:display"] = "false";
+        p["button:speed:display"] = "true";
+        p["button:speed:icon"] = "tune";
+        p["button:speed:action"] = "player:commit:message:set";
+        p["button:rewind:icon"] = "fast-rewind"; p["button:rewind:action"] = "player:seek:-60";
+        p["button:forward:icon"] = "fast-forward"; p["button:forward:action"] = "player:seek:+60";
+        p["button:prev:display"] = p["button:next:display"] = series ? "true" : "false";
+    }
+
     function quality(it) {
         return it["4k"] && it.hdr ? "4K HDR" : it["4k"] ? "4K" : it.hdr ? "HDR" : it.fhd ? "FHD" : "";
     }
@@ -259,7 +281,7 @@
         };
         if (!it.img) { x.icon = "movie"; x.image = null; }
         if (p != null) { x.progress = Math.min(1, p); x.progressColor = C.bar; x.progressBackColor = C.barBack; }
-        if (longOk) { x.action = "interaction:commit"; x.data = { a: "ok", fid: it.fid }; }
+        if (longOk && !touchMode()) { x.action = "interaction:commit"; x.data = { a: "ok", fid: it.fid }; }
         return x;
     }
     function grid(headline, list, count, next, more, emptyText, hint) {
@@ -336,7 +358,8 @@
             template: { type: "control", layout: "0,0,12,1" },
             items: [
                 { id: "clock", icon: "schedule", label: "Часы на экране плеера", extensionLabel: clockOn() ? "вкл" : "выкл", action: "interaction:commit", data: { a: "clock" } },
-                { id: "clockpos", icon: "open-with", label: "Где показывать часы", extensionLabel: CLOCK_NAMES[clockPos()], action: "interaction:commit", data: { a: "clockpos" } }
+                { id: "clockpos", icon: "open-with", label: "Где показывать часы", extensionLabel: CLOCK_NAMES[clockPos()], action: "interaction:commit", data: { a: "clockpos" } },
+                { id: "touch", icon: "touch-app", label: "Управление", extensionLabel: touchName(), action: "interaction:commit", data: { a: "touch" } }
             ]
         };
     }
@@ -347,10 +370,11 @@
             items: [
                 { type: "space", label: "Кинозал для Media Station X — фильмы и сериалы медиатеки." },
                 { type: "space", label: "Слева: поиск, фильтр (жанр и годы), «Продолжить просмотр», категории." },
+                touchMode() ? { type: "space", label: "Плеер: тап по видео — кнопки; {ico:tune} — качество и звук, «Назад» — выход." } :
                 { type: "space", label: "Плеер: OK — пауза, ◄ ► — перемотка (держать — быстрее), ▲ ▼ — качество и звук, Назад — выход." },
                 { type: "space", label: "Качество по умолчанию — максимальное. Место остановки запоминается, серии идут подряд." },
                 { type: "space", label: "Часы поверх фильма: «Настройки» — включить и выбрать угол экрана." },
-                { type: "space", label: "Убрать из истории: удерживать OK на постере в «Продолжить просмотр» или кнопка в карточке." },
+                { type: "space", label: "Убрать из истории: " + (touchMode() ? "" : "удерживать OK на постере в «Продолжить просмотр» или ") + "кнопка в карточке." },
                 { type: "space", label: "Плейлист добавляется кодом; видно только его название." }
             ]
         };
@@ -466,10 +490,11 @@
 
     /** Запуск: фильм — один ролик; сериал — все серии с выбранной (MSX сам включает следующую). */
     function play(i, fromStart) {
-        var it = Det.item, list = Det.eps.length ? Det.eps : [it], items = [], k, x, e, start;
+        var it = Det.item, list = Det.eps.length ? Det.eps : [it], items = [], k, x, e, start, touch = touchMode();
         if (!list[i] || !list[i].url) return warn("Нет ссылки на видео");
         addHistory(it);
-        for (k = i; k < list.length; k++) {
+        // Телефон: все серии, начиная с выбранной, — чтобы ⏮ в панели вела и к предыдущим.
+        for (k = touch ? 0 : i; k < list.length; k++) {
             e = list[k]; x = pos(e.fid);
             start = k === i && fromStart ? 0 : x && x.p > 0 ? x.p : 0;
             items.push({
@@ -478,7 +503,8 @@
                 image: it.img || null,
                 action: "video:plugin:" + KVIDEO + "?url=" + encodeURIComponent(e.url) +
                     clockParam() + "&t=" + encodeURIComponent(Det.eps.length ? it.title + " — " + e.title : it.title) +
-                    "&fid=" + e.fid + (Det.eps.length ? "&s=" + it.fid : "") + (start ? "&pos=" + start : "") + (k + 1 < list.length ? "&nx=1" : ""),
+                    "&fid=" + e.fid + (Det.eps.length ? "&s=" + it.fid : "") + (start ? "&pos=" + start : "") + (k + 1 < list.length ? "&nx=1" : "") +
+                    (touch ? "&touch=1" + (k !== i ? "&rp=1" : "") : ""),
                 // «Назад» в плеере на Android до страницы не доходит — MSX уводит плеер в фон: закрываем его и обновляем карточку.
                 // Панель MSX не показываем: у плеера своя (kvideo.js), две накладывались друг на друга.
                 properties: {
@@ -488,8 +514,13 @@
                     "trigger:foreground": "player:commit:message:fg"
                 }
             });
+            if (touch) {
+                x = items[items.length - 1];
+                x.playerLabel = x.title;
+                touchButtons(x.properties, list.length > 1);
+            }
         }
-        items[0].focus = true;
+        items[touch ? i : 0].focus = true;
         act("playlist:data", { items: items });
     }
     /** Меню целиком другое (плейлист добавлен/удалён): reload:menu MSX не выполняет из полноэкранного раздела. */
@@ -649,6 +680,10 @@
                 Store.set("clockpos", v);
                 act("update:content:clockpos", { extensionLabel: CLOCK_NAMES[v] });
                 return ok("Часы: " + CLOCK_NAMES[v]);
+            case "touch":
+                Store.set("touch", !touchMode());
+                act("update:content:touch", { extensionLabel: touchName() });
+                return ok(touchMode() ? "Управление касаниями: тап по видео — кнопки" : "Управление пультом");
             case "pldel":
                 Store.del("portal"); Root = null; rootError = null;
                 newMenu();
@@ -705,7 +740,7 @@
                         return screen("Поиск: «" + esc(lastQuery) + "»", { cmd: "search", query: lastQuery }, null, "Ничего не найдено");
                     case "hist":
                         return callback(grid("Продолжить просмотр", history(), history().length, null, "history",
-                            "Здесь появятся фильмы и сериалы, которые вы начали смотреть", "Удерживайте OK на постере — убрать из истории"));
+                            "Здесь появятся фильмы и сериалы, которые вы начали смотреть", touchMode() ? "" : "Удерживайте OK на постере — убрать из истории"));
                     case "det":
                         return loadDetails(parseInt(arg, 10), function (err) {
                             if (err) return callback(errorContent("Не удалось загрузить: " + err));
