@@ -11,9 +11,13 @@
     var BASE = window.location.href.replace(/[?#].*$/, "").replace(/[^\/]*$/, "");
     var SELF = window.location.href.replace(/[?#].*$/, "");
     var KVIDEO = BASE + "kvideo.html";
-    var BG = BASE + "img/bg.png";
-    var LOGO = BASE + "img/kino-logo.png";
+    /** «Мультик» (mult.html) — тот же «Кинозал», но только мультфильмы: свой каталог, поиск, история и возраст. */
+    var MULT = /\/mult[^\/]*\.html$/.test(SELF);
+    var APP_NAME = MULT ? "Мультик" : "Кинозал", NS = MULT ? "mult." : "kino.";
+    var BG = BASE + (MULT ? "img/mult-bg.png" : "img/bg.png");
+    var LOGO = BASE + (MULT ? "img/mult-logo.png" : "img/kino-logo.png");
     var C = { card: "#262E42", panel: "rgba(22,29,46,0.92)", accent: "#E53935", bar: "#E53935", barBack: "#4A5470" };
+    if (MULT) C = { card: "#2B3A73", panel: "rgba(24,32,74,0.92)", accent: "#FFB300", bar: "#FFB300", barBack: "#4A5AA0" };
     var CLOCK = "{ico:access-time} {now:time:hh:mm}";
     var PER_SCREEN = 60; // постеров на один экран (2 страницы ответа по 30), дальше — плитка «Ещё»
 
@@ -34,9 +38,9 @@
 
     /* ----------------------------- Хранилище ------------------------------ */
     var Store = {
-        get: function (k, def) { try { var v = localStorage.getItem("kino." + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },
-        set: function (k, v) { try { localStorage.setItem("kino." + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
-        del: function (k) { try { localStorage.removeItem("kino." + k); } catch (e) { } }
+        get: function (k, def) { try { var v = localStorage.getItem(NS + k); return v == null ? def : JSON.parse(v); } catch (e) { return def; } },
+        set: function (k, v) { try { localStorage.setItem(NS + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+        del: function (k) { try { localStorage.removeItem(NS + k); } catch (e) { } }
     };
     function portal() { return Store.get("portal", null); }
     /** Позиция просмотра (пишет видеоплагин kvideo.js): {p: секунды или -1 = досмотрено, d: длительность}. */
@@ -48,6 +52,13 @@
         return x.d > 0 && x.p > 0 ? x.p / x.d : null;
     }
     function history() { return Store.get("history", []); }
+    /** «Продолжить просмотр»: в «Мультике» — только то, что разрешено по возрасту. */
+    function shownHistory() {
+        var h = history(), out = [], i;
+        if (!MULT) return h;
+        for (i = 0; i < h.length; i++) if (Cat.allowed(h[i])) out.push(h[i]);
+        return out;
+    }
     function inHistory(fid) { var h = history(), i; for (i = 0; i < h.length; i++) if (h[i].fid === fid) return true; return false; }
     function addHistory(it) {
         var h = history(), out = [slim(it)], i;
@@ -63,7 +74,7 @@
         Store.del("pos." + fid); Store.del("ep." + fid); Store.del("eps." + fid);
     }
     function slim(it) {
-        return { type: it.type, title: it.title, img: it.img || "", fid: it.fid, year: it.year || 0, fhd: !!it.fhd, "4k": !!it["4k"], hdr: !!it.hdr };
+        return { type: it.type, title: it.title, img: it.img || "", fid: it.fid, year: it.year || 0, fhd: !!it.fhd, "4k": !!it["4k"], hdr: !!it.hdr, agelimit: it.agelimit || 0 };
     }
 
     /* ------------- Часы поверх видео (как в IPTV Player, рисует kvideo.js) ------------- */
@@ -207,7 +218,7 @@
             if (err) return cb(err);
             Root = { cats: [], genres: [], years: [] };
             items = d.items || [];
-            for (i = 0; i < items.length; i++) if (items[i].type === "category" && !serverHistory(items[i])) Root.cats.push({ title: items[i].title, request: items[i].request });
+            for (i = 0; i < items.length; i++) if (items[i].type === "category" && !serverHistory(items[i]) && (!MULT || /мульт|аниме/i.test(items[i].title))) Root.cats.push({ title: items[i].title, request: items[i].request });
             g = (d.controls && d.controls.filters) || [];
             for (i = 0; i < g.length; i++) {
                 opts = [];
@@ -263,6 +274,89 @@
         p["button:prev:display"] = p["button:next:display"] = series ? "true" : "false";
     }
 
+    /* ------------------------- Каталог «Мультика» ---------------------------
+     * Искать только по мультфильмам медиатека не умеет, поэтому держим их списки в памяти (≈2500 штук,
+     * порциями по 300) и ищем сами. Раздел открывается после первой порции, для поиска догружаем всё.
+     * Возраст — по отметке медиатеки; у части взрослых мультфильмов её нет (0) — они перечислены в ADULT.
+     */
+    var AGES = [6, 12, 99], AGE_NAMES = { 6: "до 6 лет", 12: "до 12 лет", 99: "все мультфильмы" };
+    function age() { var a = Store.get("age", 12); return AGE_NAMES[a] ? a : 12; }
+    var Cat = {
+        PART: 300, TTL: 6 * 3600 * 1000, st: [],
+        ADULT: /хазбин|адский босс|бивис|король и шут|киберпанк|ведьмак|крабат|мортал комбат|очень странные дела|секретный уровень|dragon age|уэнделл и уайлд|хранители: часть|призрак в доспехах|лакадейзи|нижние палубы|долгий хэллоуин|карающий рок|кризис на бесконечных|бэтмен-ниндзя против|смерть и возвращение супермена|звездный охотник|война рохирримов|ван пис|скотный двор|рэй ганн|^что если|симпсоны|гриффины|южный парк|рик и морти|футурама/,
+        norm: function (s) { return String(s || "").toLowerCase().replace(/ё/g, "е"); },
+        allowed: function (it) {
+            var a = parseInt(it.agelimit, 10) || 0, max = age();
+            if (max === 99) return true;
+            if (a === 60) a = 6; // опечатка в медиатеке
+            return a <= max && !this.ADULT.test(this.norm(it.title));
+        },
+        reset: function () { this.st = []; },
+        get: function (i) {
+            var s = this.st[i], now = new Date().getTime();
+            if (s && !s.busy && now - s.at > this.TTL) s = null; // телевизор не выключают неделями — новинки тоже нужны
+            if (!s) s = this.st[i] = { list: [], ids: {}, req: merge(Root.cats[i].request, { offset: 0, limit: this.PART }), done: false, busy: false, wait: [], at: now };
+            return s;
+        },
+        shown: function (i) {
+            var l = this.get(i).list, out = [], k;
+            for (k = 0; k < l.length; k++) if (this.allowed(l[k])) out.push(l[k]);
+            return out;
+        },
+        /** Чтобы в разделе i было не меньше n разрешённых (или весь раздел). */
+        need: function (i, n, cb) {
+            var s = this.get(i);
+            if (s.done || this.shown(i).length >= n) return cb(null);
+            s.wait.push({ n: n, cb: cb });
+            this.load(i, s);
+        },
+        load: function (i, s) {
+            var self = this;
+            if (s.busy) return;
+            s.busy = true;
+            api(s.req, function (err, d) {
+                var items = d && d.items || [], next = null, k, it, w, keep, have;
+                s.busy = false;
+                if (err) { w = s.wait; s.wait = []; for (k = 0; k < w.length; k++) w[k].cb(err); return; }
+                for (k = 0; k < items.length; k++) {
+                    it = items[k];
+                    if (it.type === "next") next = it.request;
+                    else if ((it.type === "stream" || it.type === "multistream") && !s.ids[it.fid]) { s.ids[it.fid] = 1; s.list.push(slim(it)); }
+                }
+                if (next && items.length > 1) s.req = merge(merge(s.req, next), { limit: self.PART }); else s.done = true;
+                w = s.wait; keep = []; have = 0;
+                for (k = 0; k < s.list.length; k++) if (self.allowed(s.list[k])) have++;
+                s.wait = keep;
+                for (k = 0; k < w.length; k++) if (s.done || have >= w[k].n) w[k].cb(null); else keep.push(w[k]);
+                if (s.wait.length) self.load(i, s);
+            });
+        },
+        /** Весь каталог (для поиска). */
+        all: function (cb) {
+            var left = Root.cats.length, bad = null, i;
+            if (!left) return cb("в медиатеке нет мультфильмов");
+            function one(err) { if (err) bad = err; if (!--left) cb(bad); }
+            for (i = 0; i < Root.cats.length; i++) this.need(i, Infinity, one);
+        },
+        /** Все слова запроса есть в названии; сначала — где название с запроса начинается. */
+        find: function (query) {
+            var words = this.norm(query).split(/[^0-9a-zа-я]+/), q, first = [], rest = [], seen = {}, i, k, w, l, t, hit;
+            words = words.filter(function (x) { return x; });
+            q = words.join(" ");
+            for (i = 0; q && i < Root.cats.length; i++) {
+                l = this.shown(i);
+                for (k = 0; k < l.length; k++) {
+                    if (seen[l[k].fid]) continue;
+                    t = this.norm(l[k].title).replace(/[^0-9a-zа-я]+/g, " ").replace(/^ /, "");
+                    hit = true;
+                    for (w = 0; w < words.length; w++) if (t.indexOf(words[w]) < 0) { hit = false; break; }
+                    if (hit) { seen[l[k].fid] = 1; (t.indexOf(q) === 0 ? first : rest).push(l[k]); }
+                }
+            }
+            return first.concat(rest);
+        }
+    };
+
     function quality(it) {
         return it["4k"] && it.hdr ? "4K HDR" : it["4k"] ? "4K" : it.hdr ? "HDR" : it.fhd ? "FHD" : "";
     }
@@ -310,26 +404,27 @@
         var p = portal(), m = [], i;
         if (!p) {
             return {
-                logo: LOGO, logoSize: "large", headline: "Кинозал", cache: false, extension: CLOCK, background: BG, style: "flat-separator", menu: [
+                logo: LOGO, logoSize: "large", headline: APP_NAME, cache: false, extension: CLOCK, background: BG, style: "flat-separator", menu: [
                     { icon: "vpn-key", label: "Ввести код плейлиста", data: req("kbd.code") },
                     { icon: "help-outline", label: "О программе", data: req("about") }
                 ]
             };
         }
         m.push({ icon: "search", label: "Поиск", data: req("kbd.search") });
-        m.push({ icon: "tune", label: filterOn() ? "Фильтр ✓" : "Фильтр", data: req("filter") });
+        if (!MULT) m.push({ icon: "tune", label: filterOn() ? "Фильтр ✓" : "Фильтр", data: req("filter") });
         m.push({ icon: "history", label: "Продолжить просмотр", data: req("hist") });
         if (Root) {
             m.push({ type: "separator", label: "Категории" });
-            for (i = 0; i < Root.cats.length; i++) m.push({ icon: "movie", label: esc(Root.cats[i].title), data: req("cat." + i) });
+            for (i = 0; i < Root.cats.length; i++) m.push({ icon: MULT ? "animation" : "movie", label: catTitle(i), data: req("cat." + i), focus: MULT && i === 0 });
         } else m.push({ icon: "error", label: "Медиатека недоступна", data: errorContent(rootError || "нет связи") });
         m.push({ type: "separator" });
         m.push({ icon: "playlist-play", label: "Плейлист", extensionLabel: esc(p.n), data: req("pl") });
         m.push({ icon: "settings", label: "Настройки", data: req("settings") });
         m.push({ icon: "help-outline", label: "О программе", data: req("about") });
-        return { logo: LOGO, logoSize: "large", headline: "Кинозал", cache: false, extension: CLOCK, background: BG, style: "flat-separator", menu: m };
+        return { logo: LOGO, logoSize: "large", headline: APP_NAME, cache: false, extension: CLOCK, background: BG, style: "flat-separator", menu: m };
     }
     var rootError = null;
+    function catTitle(i) { var t = esc(Root.cats[i].title); return MULT ? t.charAt(0).toUpperCase() + t.substring(1) : t; }
     function errorContent(text) {
         return {
             type: "list", headline: "Ошибка", extension: CLOCK, background: BG,
@@ -356,11 +451,13 @@
         return {
             type: "list", headline: "Настройки", extension: CLOCK, cache: false,
             template: { type: "control", layout: "0,0,12,1" },
-            items: [
+            items: (MULT ? [
+                { id: "age", icon: "child-care", label: "Возраст", extensionLabel: AGE_NAMES[age()], action: "interaction:commit", data: { a: "age" } }
+            ] : []).concat([
                 { id: "clock", icon: "schedule", label: "Часы на экране плеера", extensionLabel: clockOn() ? "вкл" : "выкл", action: "interaction:commit", data: { a: "clock" } },
                 { id: "clockpos", icon: "open-with", label: "Где показывать часы", extensionLabel: CLOCK_NAMES[clockPos()], action: "interaction:commit", data: { a: "clockpos" } },
                 { id: "touch", icon: "touch-app", label: "Управление", extensionLabel: touchName(), action: "interaction:commit", data: { a: "touch" } }
-            ]
+            ])
         };
     }
     function aboutContent() {
@@ -368,8 +465,9 @@
             type: "list", headline: "О программе", extension: CLOCK,
             template: { type: "control", layout: "0,0,12,1" },
             items: [
-                { type: "space", label: "Кинозал для Media Station X — фильмы и сериалы медиатеки." },
-                { type: "space", label: "Слева: поиск, фильтр (жанр и годы), «Продолжить просмотр», категории." },
+                { type: "space", label: MULT ? "Мультик для Media Station X — только мультфильмы медиатеки." : "Кинозал для Media Station X — фильмы и сериалы медиатеки." },
+                { type: "space", label: MULT ? "Поиск — только по мультфильмам. Возраст (до 6, до 12 лет или все) — в «Настройках»." :
+                    "Слева: поиск, фильтр (жанр и годы), «Продолжить просмотр», категории." },
                 touchMode() ? { type: "space", label: "Плеер: тап по видео — кнопки; {ico:tune} — качество и звук, «Назад» — выход." } :
                 { type: "space", label: "Плеер: OK — пауза, ◄ ► — перемотка (держать — быстрее), ▲ ▼ — качество и звук, Назад — выход." },
                 { type: "space", label: "Качество по умолчанию — максимальное. Место остановки запоминается, серии идут подряд." },
@@ -502,7 +600,7 @@
                 playerLabel: esc(Det.eps.length ? e.title : it.title),
                 image: it.img || null,
                 action: "video:plugin:" + KVIDEO + "?url=" + encodeURIComponent(e.url) +
-                    clockParam() + "&t=" + encodeURIComponent(Det.eps.length ? it.title + " — " + e.title : it.title) +
+                    clockParam() + (MULT ? "&ns=mult" : "") + "&t=" + encodeURIComponent(Det.eps.length ? it.title + " — " + e.title : it.title) +
                     "&fid=" + e.fid + (Det.eps.length ? "&s=" + it.fid : "") + (start ? "&pos=" + start : "") + (k + 1 < list.length ? "&nx=1" : "") +
                     (touch ? "&touch=1" + (k !== i ? "&rp=1" : "") : ""),
                 // «Назад» в плеере на Android до страницы не доходит — MSX уводит плеер в фон: закрываем его и обновляем карточку.
@@ -600,7 +698,7 @@
         key("kok", "9,5,3,1", "", KB.mode === "search" ? "Найти" : "Готово", "ok");
         for (y = 0; y < items.length; y++) if (items[y].id === (KB.focus || "k1_0")) items[y].focus = true;
         return {
-            type: "pages", headline: KB.mode === "search" ? "Поиск: название фильма или сериала" : "Код плейлиста (большие и маленькие буквы различаются)",
+            type: "pages", headline: KB.mode === "search" ? MULT ? "Поиск мультфильма" : "Поиск: название фильма или сериала" : "Код плейлиста (большие и маленькие буквы различаются)",
             extension: CLOCK, cache: false, reuse: false, restore: false, pages: [{ items: items }]
         };
     }
@@ -635,7 +733,7 @@
                 var d;
                 if (err) return warn(/404/.test(err) ? "Код не найден" : "Не удалось проверить код: " + err);
                 try { d = Code.open(k.key, text); } catch (e) { return warn("Код не подошёл"); }
-                if (d.t !== "portal" || !d.u || !d.k) return warn("Этот код — для IPTV Player, а не для Кинозала");
+                if (d.t !== "portal" || !d.u || !d.k) return warn("Этот код — для IPTV Player, а здесь нужен код Кинозала");
                 Store.set("portal", { n: d.n, u: d.u, k: d.k });
                 Root = null; rootError = null;
                 loadRoot(function (e2) {
@@ -670,6 +768,11 @@
                 Filter.g = -1; Filter.y = -1;
                 ok("Фильтр сброшен");
                 return act("reload:menu");
+            case "age":
+                v = AGES[(AGES.indexOf(age()) + 1) % AGES.length];
+                Store.set("age", v);
+                act("update:content:age", { extensionLabel: AGE_NAMES[v] });
+                return ok(v === 99 ? "Показываются все мультфильмы, и взрослые тоже" : "Показываются мультфильмы " + AGE_NAMES[v]);
             case "clock":
                 v = !clockOn();
                 Store.set("clock", v);
@@ -685,7 +788,7 @@
                 act("update:content:touch", { extensionLabel: touchName() });
                 return ok(touchMode() ? "Управление касаниями: тап по видео — кнопки" : "Управление пультом");
             case "pldel":
-                Store.del("portal"); Root = null; rootError = null;
+                Store.del("portal"); Root = null; rootError = null; Cat.reset();
                 newMenu();
                 return setTimeout(function () { ok("Плейлист удалён. Добавить новый — «Ввести код плейлиста»"); }, 800);
         }
@@ -719,6 +822,12 @@
                     callback(grid(headline, list, count, next, moreKind, emptyText, hint));
                 });
             }
+            /** «Мультик»: экран из каталога в памяти, по PER_SCREEN штук; more — id запроса следующей страницы. */
+            function part(headline, list, from, more, whole) {
+                var next = list.length > from + PER_SCREEN ? { o: from + PER_SCREEN } : null;
+                callback(grid(headline, list.slice(from, from + PER_SCREEN), whole ? list.length : -1, next, more, "Ничего не найдено"));
+            }
+            function offset(s) { try { return s ? JSON.parse(decodeURIComponent(s)).o || 0 : 0; } catch (e) { return 0; } }
             try {
                 switch (kind) {
                     case "start":
@@ -729,6 +838,13 @@
                         return needRoot(function () {
                             var i = parseInt(parts[1], 10), c = Root.cats[i], more = parts.slice(2).join(".");
                             if (!c) return callback(errorContent("Нет категории"));
+                            if (MULT) {
+                                more = offset(more);
+                                return Cat.need(i, more + PER_SCREEN + 1, function (err) {
+                                    if (err && !Cat.shown(i).length) return callback(errorContent("Не удалось загрузить: " + err));
+                                    part(catTitle(i), Cat.shown(i), more, "cat." + i, Cat.get(i).done);
+                                });
+                            }
                             screen(esc(c.title), more ? JSON.parse(decodeURIComponent(more)) : c.request, "cat." + i);
                         });
                     case "flt": // фильтр по всей медиатеке
@@ -737,10 +853,16 @@
                             screen("Фильтр: " + esc(filterLabel()), arg ? JSON.parse(decodeURIComponent(arg)) : filterRequest(), "flt");
                         });
                     case "srch":
+                        if (MULT) return needRoot(function () {
+                            Cat.all(function (err) {
+                                if (err) return callback(errorContent("Не удалось загрузить: " + err));
+                                part("Поиск: «" + esc(lastQuery) + "»", Cat.find(lastQuery), offset(arg), "srch", true);
+                            });
+                        });
                         return screen("Поиск: «" + esc(lastQuery) + "»", { cmd: "search", query: lastQuery }, null, "Ничего не найдено");
                     case "hist":
-                        return callback(grid("Продолжить просмотр", history(), history().length, null, "history",
-                            "Здесь появятся фильмы и сериалы, которые вы начали смотреть", touchMode() ? "" : "Удерживайте OK на постере — убрать из истории"));
+                        return callback(grid("Продолжить просмотр", shownHistory(), shownHistory().length, null, "history",
+                            MULT ? "Здесь появятся мультфильмы, которые вы начали смотреть" : "Здесь появятся фильмы и сериалы, которые вы начали смотреть", touchMode() ? "" : "Удерживайте OK на постере — убрать из истории"));
                     case "det":
                         return loadDetails(parseInt(arg, 10), function (err) {
                             if (err) return callback(errorContent("Не удалось загрузить: " + err));

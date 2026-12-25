@@ -6,6 +6,7 @@
  * Качество по умолчанию — максимальное. Выбор качества и озвучки — общий для всех фильмов (localStorage).
  * Позиция просмотра пишется в localStorage («kino.pos.<fid>») — её читает меню (kino.js).
  * Параметры: ?url=<master.m3u8>&t=<название>&fid=<id>&s=<id сериала>&pos=<с>&nx=1 (есть следующая серия)
+ *            &ns=mult — открыто из «Мультика»
  *            &touch=1 — телефон: касания поверх видео получает только MSX, поэтому работает его панель (кнопки — kino.js),
  *              своей панели и перехвата кнопок нет; качество и звук — панелью MSX; &rp=1 — начать с запомненного места
  *            &clk=tl|tr|bl|br — часы в углу экрана (нет параметра — выключены)
@@ -20,7 +21,7 @@ function KinoVideo() {
     var menu = null; // { title, items:[{label, on, run}], sel }
 
     /* ------------------------------ Хранилище ------------------------------ */
-    var NS = "kino.";
+    var NS = P.get("ns") === "mult" ? "mult." : "kino."; // «Мультик» — свои отметки просмотра и выбор качества
     function sget(k, d) { try { var v = localStorage.getItem(NS + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }
     function sset(k, v) { try { localStorage.setItem(NS + k, JSON.stringify(v)); } catch (e) { } }
     /** 0 — максимальное, -1 — авто (по скорости сети), иначе высота кадра. */

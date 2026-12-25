@@ -1,0 +1,9 @@
+{
+    "name": "Мультик",
+    "version": "1.0.0",
+    "parameter": "menu:request:interaction:start@http://veeiptv.duckdns.org/msx/mult.html",
+    "launcher": {
+        "image": "http://veeiptv.duckdns.org/msx/img/mult-tile.png",
+        "color": "#1B2560"
+    }
+}
